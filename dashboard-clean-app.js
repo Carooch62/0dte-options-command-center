@@ -1,5 +1,5 @@
 import {attachDashboardOptionQuotes} from './dashboard-option-quotes.js?v=20261127-scan-bound';
-import {coverageReport,sourceGaps,boardAvailability} from './coverage-report.js?v=20261123-coverage-qc';
+import {coverageReport,coverageHeadline,sourceGaps,boardAvailability} from './coverage-report.js?v=20261130-coverage-headline';
 import {attachTradeExitAssistant,purchaseRecordAction} from './trade-exit-assistant.js?v=20261119-qc';
 import {loadDashboardSnapshot} from './dashboard-delivery.js';
 import {entryReadiness,trendSummary,matchesTrend,quoteKey,observePremiums,premiumChange,positionEstimate,reentryProblem,positionAlerts,validPlan} from './trade-review.js?v=20261119-qc';
@@ -229,7 +229,8 @@ function render(){if(!data)return;
  const age=minutes(data.generated_at),usable=!dataDownloadFailed&&snapshotUsable(data);
  const sessionKnown=Date.now()>=Date.parse(data.session_open_at)&&Date.now()<Date.parse(data.session_close_at);
  $('session').textContent=sessionKnown?'REGULAR SESSION':'OUTSIDE VERIFIED SESSION';
- notice('freshness',`${usable?'Research snapshot':'STALE / RESEARCH ONLY'} · generated ${time(data.generated_at)} · ${age===null?'unknown age':value(age,1)+' min old'}. Options remain delayed; unknown quote times cannot confirm an entry.`,usable?'warn':'bad');
+ const coverageWarning=coverageHeadline(data.coverage);
+ notice('freshness',`${usable?'Research snapshot':'STALE / RESEARCH ONLY'} · generated ${time(data.generated_at)} · ${age===null?'unknown age':value(age,1)+' min old'}. Options remain delayed; unknown quote times cannot confirm an entry.${coverageWarning?' '+coverageWarning:''}`,usable?'warn':'bad');
  // Update freshness above even while protecting an in-progress entry-plan edit.
  if($('board').contains(document.activeElement)&&document.activeElement.matches('input,textarea,select'))return;
  if(needsFullSnapshot()){

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {coverageReport,boardAvailability} from '../coverage-report.js';
+import {coverageReport,coverageHeadline,boardAvailability} from '../coverage-report.js';
 
 test('reports attempted coverage and limits missed-candidate conclusions', () => {
   assert.deepEqual(coverageReport({chains_attempted: 76, chains_not_attempted: 130}), {
@@ -16,6 +16,13 @@ test('attempted failures and unknown chains remain incomplete even at full cover
     assert.equal(coverageReport({chains_attempted: 10, chains_not_attempted: 0, chain_status_counts:{SUCCESS:9,[status]:1}}).incomplete,true);
   }
   assert.equal(coverageReport({chains_attempted:10,chains_not_attempted:0,chain_status_counts:{NO_EXPIRATION_TODAY:10}}).incomplete,false);
+});
+
+test('visible chain warning reports source gaps without inventing status counts',()=>{
+ assert.match(coverageHeadline({chains_attempted:76,chain_status_counts:{SUCCESS:13,EMPTY_UNVERIFIED:62,SOURCE_FAILURE:1}}),/13\/76 succeeded.*62 empty\/unverified.*1 source failed.*incomplete/);
+ assert.equal(coverageHeadline({chains_attempted:10,chain_status_counts:{SUCCESS:10}}),'');
+ assert.match(coverageHeadline({chains_attempted:10,chain_status_counts:{SUCCESS:9}}),/counts incomplete/);
+ assert.equal(coverageHeadline({chains_attempted:10}), '');
 });
 
 test('source gaps identify missing stocks and bounded failed symbols without inferring missing identities', async () => {
@@ -42,6 +49,7 @@ test('verified delta coverage does not imply quote freshness or invent legacy co
  assert.match(sourceGaps({same_day_contract_observations:20,same_day_verified_delta_observations:5}),/freshness and entry checks remain separate/);
  assert.equal(sourceGaps({same_day_contract_observations:2,same_day_verified_delta_observations:3}),'');
  assert.equal(sourceGaps({}),'');
+ assert.match(sourceGaps({same_day_contract_observations:20}),/count unreported; do not infer zero/);
 });
 
 

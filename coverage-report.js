@@ -16,6 +16,16 @@ export function coverageReport(coverage = {}) {
   };
 }
 
+export function coverageHeadline(coverage = {}) {
+  const attempted=coverage?.chains_attempted,counts=coverage?.chain_status_counts;
+  if(!Number.isSafeInteger(attempted)||attempted<=0||!counts||typeof counts!=='object'||Array.isArray(counts))return '';
+  const entries=Object.entries(counts);
+  if(entries.some(([,n])=>!Number.isSafeInteger(n)||n<0)||entries.reduce((sum,[,n])=>sum+n,0)!==attempted)return 'Option-chain status counts incomplete; review coverage details.';
+  const success=counts.SUCCESS||0,empty=counts.EMPTY_UNVERIFIED||0,failed=counts.SOURCE_FAILURE||0;
+  if(!empty&&!failed&&success===attempted)return '';
+  return `Option-chain coverage: ${success}/${attempted} succeeded${empty?` · ${empty} empty/unverified`:''}${failed?` · ${failed} source failed`:''}. Missed-candidate review is incomplete.`;
+}
+
 export function sourceGaps(coverage = {}, candidates = []) {
   const received = coverage.stocks_received, configured = coverage.stocks_configured;
   const stock = Number.isInteger(received) && Number.isInteger(configured) && configured > 0 && received >= 0 && received < configured
@@ -23,7 +33,7 @@ export function sourceGaps(coverage = {}, candidates = []) {
   const failed = [...new Set(candidates.filter(row => row.chain_status === 'SOURCE_FAILURE').map(row => row.ticker))].sort();
   const chains = failed.length ? `Failed option sources: ${failed.slice(0, 12).join(', ')}${failed.length > 12 ? ` (+${failed.length - 12} more)` : ''}.` : '';
   const total=coverage.same_day_contract_observations, verified=coverage.same_day_verified_delta_observations;
-  const quality=Number.isInteger(total)&&total>=0&&Number.isInteger(verified)&&verified>=0&&verified<=total ? `Verified delta: ${verified}/${total} returned same-day contract observations. Quote freshness and entry checks remain separate.` : '';
+  const quality=Number.isInteger(total)&&total>=0&&Number.isInteger(verified)&&verified>=0&&verified<=total ? `Verified delta: ${verified}/${total} returned same-day contract observations. Quote freshness and entry checks remain separate.` : Number.isInteger(total)&&total>0&&(verified===undefined||verified===null)?'Verified delta count unreported; do not infer zero.':'';
   return [stock, chains, quality].filter(Boolean).join(' ');
 }
 

@@ -25,7 +25,7 @@ test('clean filter restoration migrates the old all-states default once',()=>{
 test('freshness warning updates during a focused entry-plan edit',()=>{
  const prefix=source.slice(source.indexOf('function render(){'),source.indexOf(' const all=',source.indexOf('function render(){')))+'\n}';
  let warning;const board={contains:()=>true},session={};
- const ctx={data:{generated_at:'old'},document:{activeElement:{matches:()=>true}},boardAnchor:()=>null,renderContractWatches:()=>{},minutes:()=>25,dataDownloadFailed:false,snapshotUsable:()=>false,$:id=>id==='board'?board:session,notice:(id,text)=>warning=text,time:()=> 'old',value:n=>String(n)};
+ const ctx={data:{generated_at:'old'},document:{activeElement:{matches:()=>true}},boardAnchor:()=>null,renderContractWatches:()=>{},minutes:()=>25,dataDownloadFailed:false,snapshotUsable:()=>false,coverageHeadline:()=>'', $:id=>id==='board'?board:session,notice:(id,text)=>warning=text,time:()=> 'old',value:n=>String(n)};
  vm.runInNewContext(prefix+'\nrender();',ctx);assert.match(warning,/STALE \/ RESEARCH ONLY/);
 });
 
