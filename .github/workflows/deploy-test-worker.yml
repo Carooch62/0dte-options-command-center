@@ -26,6 +26,17 @@ jobs:
         run: node --test tests/*.test.mjs
       - name: Build assets
         run: node scripts/build-assets.mjs
+      - name: Keep test navigation on the isolated host
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          old='https://0dte-options-command-center.h69htk56cq.workers.dev'
+          new='https://0dte-options-command-center-test.h69htk56cq.workers.dev'
+          for p in Path('public').iterdir():
+              if p.suffix in ('.html','.js','.css'):
+                  text=p.read_text()
+                  if old in text:p.write_text(text.replace(old,new))
+          PY
       - name: Deploy isolated test Worker
         run: npx wrangler@4 deploy --config wrangler.test.toml
         env:
