@@ -18,6 +18,14 @@ jobs:
             -H "Authorization: Bearer ${CF_TOKEN}" \
             "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/workers/scripts/0dte-options-command-center/deployments?per_page=5" \
             | jq '{success,errors,deployments:(.result.deployments | map({id,created_on,versions,source}) | .[:5])}'
+      - name: Show recent version metadata
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          for version in ba989d4b-88a6-426c-9c8f-61117e502368 5b050280-0507-4313-878b-738f22a98eee; do
+            curl --fail --silent --show-error -H "Authorization: Bearer ${CF_TOKEN}" "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/workers/scripts/0dte-options-command-center/versions/${version}" | jq '{success,version:{id:.result.id,number:.result.number,metadata:.result.metadata}}'
+          done
       - name: Show edge health version
         run: |
           curl --fail --silent --show-error 'https://0dte-options-command-center.h69htk56cq.workers.dev/health' | jq '{ok,version}'
