@@ -1,0 +1,80 @@
+name: Isolated test market scan
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/test-market-scan.yml']
+  workflow_dispatch:
+  schedule:
+    # 9:40 a.m. ET across daylight and standard time.
+    - cron: '40 13,14 * * 1-5'
+permissions:
+  contents: write
+concurrency:
+  group: isolated-test-market-scan
+  cancel-in-progress: false
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      run_scan: ${{ steps.time.outputs.run_scan }}
+    steps:
+      - id: time
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = schedule ] && [ "$(TZ=America/New_York date +%H)" != "09" ]; then
+            echo 'run_scan=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'run_scan=true' >> "$GITHUB_OUTPUT"
+          fi
+  scan:
+    needs: gate
+    if: needs.gate.outputs.run_scan == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PYTHONUNBUFFERED: '1'
+      SCAN_MODE: manual
+      SCAN_REQUEST_ID: test-${{ github.run_id }}
+      APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+      APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test/post-20261119
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/data/
+            /data/*.json
+      - name: Hydrate retained test evidence
+        run: python scripts/prepare_scan_checkout.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pip install -r requirements.txt
+      - name: Test scanner and dashboard
+        run: |
+          python -m unittest discover -s tests -p 'test_*.py' -q
+          node --test tests/*.test.mjs
+      - name: Run test branch scanner
+        run: python pipeline.py
+      - name: Prepare test dashboard data
+        run: |
+          node scripts/write-dashboard-delivery.mjs
+          node scripts/write-candidate-batch.mjs
+          node scripts/write-recovery-batches.mjs
+          python ml_readiness.py > data/ml-readiness.json
+      - name: Publish only to test branch
+        if: always() && !cancelled()
+        run: |
+          git config user.name '0DTE Test Scanner'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Update isolated test scan and health'
+          git push origin HEAD:refs/heads/test/post-20261119
