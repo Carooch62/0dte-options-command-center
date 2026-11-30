@@ -2,8 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {candidateQuotes} from '../candidate-quotes.js';
-import {privateSetupCheck} from '../private-setup-check.js';
-import {bestVerifiedContract} from '../private-contract-rank.js';
 import {validateRobinhoodPack} from '../robinhood-review.js';
 import {quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming} from '../quote-evidence.js';
 import {SESSION_KEY,sessionPayload,restoreSession} from '../quote-session.js';
@@ -16,7 +14,7 @@ async function harness(responses=[],storage=new Map(),prime=true,consent=()=>tru
  const get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);};let tick;
  const calls=[];const fetch=async(...args)=>{calls.push(args);return responses.shift();};
  const sessionStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
- new Function('document','fetch','setInterval','candidateQuotes','validateRobinhoodPack','quoteGuidance','appendQuoteEvidence','quoteEvidenceInput','scannerFromEvidencePacket','validationTiming','SESSION_KEY','sessionPayload','restoreSession','sessionStorage','confirm','quoteRequestTiming','requestJSON','safeRequestAttempts','captureWindows','captureAction','privateSetupCheck','bestVerifiedContract',source)({getElementById:get,createElement:node},fetch,fn=>tick=fn,candidateQuotes,validateRobinhoodPack,quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,SESSION_KEY,sessionPayload,restoreSession,sessionStorage,consent,quoteRequestTiming,(url,options,ms)=>requestJSON(url,options,ms,fetch),safeRequestAttempts,captureWindows,captureAction,privateSetupCheck,bestVerifiedContract);
+ new Function('document','fetch','setInterval','candidateQuotes','validateRobinhoodPack','quoteGuidance','appendQuoteEvidence','quoteEvidenceInput','scannerFromEvidencePacket','validationTiming','SESSION_KEY','sessionPayload','restoreSession','sessionStorage','confirm','quoteRequestTiming','requestJSON','safeRequestAttempts','captureWindows','captureAction',source)({getElementById:get,createElement:node},fetch,fn=>tick=fn,candidateQuotes,validateRobinhoodPack,quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,SESSION_KEY,sessionPayload,restoreSession,sessionStorage,consent,quoteRequestTiming,(url,options,ms)=>requestJSON(url,options,ms,fetch),safeRequestAttempts,captureWindows,captureAction);
  const load=async(id,data)=>get(id).onchange({target:{files:[{size:100,text:async()=>JSON.stringify(data)}]}});
  const id='bbdbf613-f3e0-4f68-9cc7-fc090ca84e24';const now=new Date().toISOString();
  if(prime){await load('scanner',{candidates:[{ticker:'SPY',options:[{strike:778,side:'call',expiry:'2026-10-12'}]}]});
@@ -36,7 +34,7 @@ test('passing quote and budget checks do not establish setup eligibility',async(
  const h=await harness();const row=h.get('rows').children[0];
  assert.equal(row.children.length,6);
  assert.equal(row.children[3].textContent,'Above $0.30 · outside budget');
- assert.match(row.children[5].textContent,/Stock setup unavailable/);
+ assert.match(row.children[5].textContent,/Not evaluated/);
  assert.match(h.get('capture-refresh').textContent,/Refresh captured batch/);
  assert.match(h.get('workflow-help').textContent,/does not load a newer scanner batch/);
 });
@@ -89,7 +87,7 @@ test('connection check immediately shows progress and retains its retry after a 
  assert.equal(h.get('check-connection').disabled,false);
  assert.match(h.get('retry-request').textContent,/connection check/);
  const html=await readFile(new URL('../candidate-quotes.html',import.meta.url),'utf8');
- assert.match(html,/<a id="private-sign-in" href="\/private\/plaid\/robinhood\/sign-in\?return_to=%2Fcandidate-quotes.html" target="_blank" rel="noopener">/);
+ assert.match(html,/<a id="private-sign-in" href="\.\/brokerage.html#robinhood-live" target="_blank" rel="noopener">/);
  assert.ok(html.indexOf('id="private-sign-in"')>html.indexOf('</p>\n<section aria-label="Connection health">'));
 });
 test('staging denial clears old prices and permits a later retry',async()=>{
@@ -193,29 +191,6 @@ test('active authorization survives a separately reported batch-service failure'
  assert.match(h.get('authorization-state').textContent,/Authorized until/);assert.match(h.get('connection-state').textContent,/Scanner batch could not be loaded/);assert.doesNotMatch(h.get('status').textContent,/reconnect/i);
  assert.deepEqual(JSON.parse(h.storage.get(SESSION_KEY)).requests.map(x=>x.code),['SUCCESS','SERVICE']);
 });
-test('live quote success replaces unchecked copy without claiming expiry or renewal',async()=>{
- const h=await harness([Response.json({received_at:new Date().toISOString(),observations:[]})]);
- await h.get('refresh').onclick();
- assert.match(h.get('authorization-state').textContent,/quote request succeeded in this visit/);
- assert.match(h.get('authorization-state').textContent,/expiry and rotating-token renewal have not been checked/);
- assert.doesNotMatch(h.get('authorization-state').textContent,/Authorized until/);
- const restored=await harness([],h.storage,false);
- assert.doesNotMatch(restored.get('authorization-state').textContent,/succeeded in this visit/);
- assert.equal(restored.calls.length,0);
-});
-test('successful quotes preserve explicit connection status and later failures remain visible',async()=>{
- const h=await harness([Response.json({connected:true,expires_at:'2099-01-01T00:00:00Z'}),Response.json({received_at:new Date().toISOString(),observations:[]}),new Response('<html>Sign in</html>',{status:200,headers:{'content-type':'text/html'}})]);
- await h.get('check-connection').onclick();
- await h.get('refresh').onclick();
- assert.match(h.get('authorization-state').textContent,/Authorized until 2099/);
- await h.get('refresh').onclick();
- assert.match(h.get('connection-state').textContent,/Private sign-in required/);
- assert.match(h.get('status').textContent,/sign in/);
- assert.equal(h.calls.length,3);
- const html=await readFile(new URL('../candidate-quotes.html',import.meta.url),'utf8');
- assert.match(html,/if a request requires sign-in or renewal/);
- assert.match(html,/A successful quote request does not require reconnecting/);
-});
 test('a failed replacement load retains the original batch and captured evidence',async()=>{
  const id='bbdbf613-f3e0-4f68-9cc7-fc090ca84e24',now=new Date().toISOString();
  const h=await harness([Response.json({received_at:now,observations:[{quote:{instrument_id:id,bid_price:'.29',ask_price:'.30',updated_at:now}}]}),Response.json({},{status:502})]);
@@ -239,5 +214,4 @@ test('successful staging replacement clears captured history only after validati
  await h.get('refresh').onclick();assert.equal(JSON.parse(h.storage.get(SESSION_KEY)).history.length,1);
  await h.get('load-scanner').onclick();const after=JSON.parse(h.storage.get(SESSION_KEY));assert.deepEqual(after.history,[]);assert.deepEqual(after.observations,[]);assert.equal(h.get('refresh').disabled,true);
 });
-
 

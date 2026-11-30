@@ -20,46 +20,35 @@ export function projectCandidates(snapshot){
    const key=JSON.stringify(identity);if(seen.has(key))continue;seen.add(key);total++;
    const ask=num(o.ask);if(!(ask>0&&ask<=.30))continue;priceQualifying++;
    // Reuse published research screens; never turn absent evidence into a pass.
-   if(['UP','DOWN'].includes(c.direction)&&o.side!==(c.direction==='UP'?'call':'put'))continue;
-   if(o.quote_valid!==true||o.near_atm!==true||o.usable_spread!==true||!(num(o.volume)>=20)||!Number.isInteger(o.dte)||o.dte<0||o.dte>14)continue;
-   // A missing public Greek may be verified privately; an observed out-of-range delta cannot.
-   const pendingDelta=o.delta_ok!==true&&o.greeks_verified===false&&num(o.delta)===0;
-   if(o.delta_ok!==true&&!pendingDelta)continue;
-   eligible++;screened.push({identity,option:o,ask,stock:c});
+   if(o.quote_valid!==true||o.near_atm!==true||o.delta_ok!==true||o.usable_spread!==true||!(num(o.volume)>=20)||!Number.isInteger(o.dte)||o.dte<0||o.dte>14)continue;
+   eligible++;screened.push({identity,option:o,ask});
   }
-  // Spend the two verification slots on contracts aligned with the stock move first.
-  const aligned=item=>item.stock.direction===(item.option.side==='call'?'UP':'DOWN')?1:0;
-  screened.sort((a,b)=>aligned(b)-aligned(a)||(Number.isFinite(num(b.option.contract_score))?num(b.option.contract_score):-Infinity)-(Number.isFinite(num(a.option.contract_score))?num(a.option.contract_score):-Infinity));
+  screened.sort((a,b)=>(Number.isFinite(num(b.option.contract_score))?num(b.option.contract_score):-Infinity)-(Number.isFinite(num(a.option.contract_score))?num(a.option.contract_score):-Infinity));
   if(screened.length)groups.push(screened);
  }
- // Prefer a confirmed stock setup within the bounded verification cohort.
- const priority=group=>group[0].stock.setup_qualified===true?(['TRIGGERED','CONFIRMED'].includes(group[0].stock.execution_state)?2:1):0;
- groups.sort((a,b)=>priority(b)-priority(a));
- const setup_rejection_counts={};
- for(const group of groups){const stock=group[0].stock;for(const reason of stock.qualification_reasons||[])if(typeof reason==='string')setup_rejection_counts[reason]=(setup_rejection_counts[reason]||0)+1;}
  const perTicker=new Map();
- for(const group of groups)for(const {identity,option,ask,stock} of group){
+ for(const group of groups)for(const {identity,option,ask} of group){
   if(selected.length>=20)break;
   if((perTicker.get(identity.ticker)||0)>=2)continue;
   perTicker.set(identity.ticker,(perTicker.get(identity.ticker)||0)+1);
-  selected.push({ticker:identity.ticker,options:[{contract_id:option.contract_id||`${identity.ticker} ${identity.strike} ${identity.side} ${identity.expiry}`,...identity,scanner_ask:ask,setup_context:{scan_id:snapshot.scan_id??null,bar_end:stock.bar_end??null,execution_state:stock.execution_state??null,setup_qualified:stock.setup_qualified===true,qualification_checks:Object.fromEntries(['current_session_data','direction_confirmed','momentum_confirmed','acceleration_confirmed','catalyst_confirmed'].map(k=>[k,stock.qualification_checks?.[k]===true])),qualification_reasons:(stock.qualification_reasons||[]).filter(v=>typeof v==='string').slice(0,5),direction:stock.direction??null,side:option.side,near_atm:option.near_atm===true,volume:num(option.volume)}}]});
+  selected.push({ticker:identity.ticker,options:[{contract_id:option.contract_id||`${identity.ticker} ${identity.strike} ${identity.side} ${identity.expiry}`,...identity,scanner_ask:ask}]});
  }
- return {format:'candidate-identities-v1',selection_policy:'private-delta-handoff-v2',environment:'production',source:'main / market-dashboard.json',generated_at:snapshot.generated_at,scan_id:snapshot.scan_id??null,market_session:snapshot.market_session??null,candidates:selected,setup_rejection_counts,scanned_contracts:total,price_qualifying_contracts:priceQualifying,research_rejected_contracts:priceQualifying-eligible,total_contracts:eligible,qualifying_contracts:eligible,included_contracts:selected.length,omitted_contracts:eligible-selected.length,max_per_ticker:2,selection:'Research ask > $0 and <= $0.30; published quote, volume >=20, near-ATM and usable-spread checks required; missing public delta awaits private verification; DTE 0–14. At most 2 per ticker, using scanner ticker order and published contract scores. Live quote and trading eligibility remain separate.',ranking_effect:'NONE'};
+ return {format:'candidate-identities-v1',selection_policy:'published-research-screens-v1',environment:'production',source:'main / market-dashboard.json',generated_at:snapshot.generated_at,scan_id:snapshot.scan_id??null,market_session:snapshot.market_session??null,candidates:selected,scanned_contracts:total,price_qualifying_contracts:priceQualifying,research_rejected_contracts:priceQualifying-eligible,total_contracts:eligible,qualifying_contracts:eligible,included_contracts:selected.length,omitted_contracts:eligible-selected.length,max_per_ticker:2,selection:'Research ask > $0 and <= $0.30; published quote, volume >=20, near-ATM, delta and usable-spread checks required; DTE 0–14. At most 2 per ticker, using scanner ticker order and published contract scores. Live quote and trading eligibility remain separate.',ranking_effect:'NONE'};
 }
 
 export function validateBatch(s){
- if(s?.format!=='candidate-identities-v1'||!['private-delta-handoff-v2','published-research-screens-v1'].includes(s.selection_policy)||s.max_per_ticker!==2||!Number.isFinite(Date.parse(s.generated_at))||!Array.isArray(s.candidates)||s.candidates.length>20)throw Error('Invalid candidate batch');
+ if(s?.format!=='candidate-identities-v1'||s.selection_policy!=='published-research-screens-v1'||s.max_per_ticker!==2||!Number.isFinite(Date.parse(s.generated_at))||!Array.isArray(s.candidates)||s.candidates.length>20)throw Error('Invalid candidate batch');
  const contracts=[],counts=new Map();
  for(const c of s.candidates){if(!Array.isArray(c.options)||c.options.length!==1||!(num(c.options[0].scanner_ask)>0&&num(c.options[0].scanner_ask)<=.30))throw Error('Invalid batch selection');counts.set(c.ticker,(counts.get(c.ticker)||0)+1);if(counts.get(c.ticker)>2)throw Error('Invalid ticker batch limit');contracts.push({...c.options[0],ticker:c.ticker});}
  if(contracts.length)contractRequest({contracts});
  if(s.included_contracts!==contracts.length||!Number.isInteger(s.total_contracts)||s.total_contracts<contracts.length||s.omitted_contracts!==s.total_contracts-contracts.length||s.qualifying_contracts!==s.total_contracts)throw Error('Invalid batch coverage');
  return s;
 }
-export async function readSnapshot(response,limit=65536,validate=validateBatch){
+export async function readSnapshot(response,limit=65536){
  if(!response.ok)throw Error('Current scanner snapshot is unavailable');
  if(Number(response.headers.get('Content-Length'))>limit)throw Error('Scanner snapshot exceeds private loader limit');
  const reader=response.body.getReader(),decoder=new TextDecoder();let size=0,text='';
- try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit)throw Error('Scanner snapshot exceeds private loader limit');text+=decoder.decode(value,{stream:true});}text+=decoder.decode();return validate(JSON.parse(text));}finally{await reader.cancel().catch(()=>{});}
+ try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit)throw Error('Scanner snapshot exceeds private loader limit');text+=decoder.decode(value,{stream:true});}text+=decoder.decode();return validateBatch(JSON.parse(text));}finally{await reader.cancel().catch(()=>{});}
 }
 export async function resolveContracts(contracts,call){
  const chains=new Map(),results=[],identities=new Map();

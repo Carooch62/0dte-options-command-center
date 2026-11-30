@@ -82,26 +82,3 @@ class CandidateAuditTests(unittest.TestCase):
         s['delivery_window'] = 'today'
         with self.assertRaises(ValueError):
             module.audit(s, b)
-
-    def test_private_delta_handoff_audits_missing_greek_without_approving_it(self):
-        s, b = fixtures()
-        row = s['candidates'][0]
-        row.update(direction='UP', execution_state='TRIGGERED', setup_qualified=True,
-                   bar_end=s['generated_at'], qualification_checks={'direction_confirmed': True},
-                   qualification_reasons=['MISSING_CATALYST'])
-        option = row['expiry_groups']['week']['options'][0]
-        option.update(delta=0, delta_ok=False, greeks_verified=False)
-        b['selection_policy'] = 'private-delta-handoff-v2'
-        b['setup_rejection_counts'] = {'MISSING_CATALYST': 1}
-        b['candidates'][0]['options'][0]['setup_context'] = {
-            'scan_id': 'fixture', 'bar_end': s['generated_at'], 'execution_state': 'TRIGGERED',
-            'setup_qualified': True, 'qualification_checks': {
-                'current_session_data': False, 'direction_confirmed': True,
-                'momentum_confirmed': False, 'acceleration_confirmed': False,
-                'catalyst_confirmed': False}, 'qualification_reasons': ['MISSING_CATALYST'],
-            'direction': 'UP', 'side': 'call', 'near_atm': True, 'volume': 40}
-        self.assertEqual(module.audit(s, b)['status'], 'PASS')
-        b['candidates'][0]['options'][0]['setup_context']['direction'] = 'DOWN'
-        self.assertIn('candidates', module.audit(s, b)['mismatched_fields'])
-        option['delta'] = .9
-        self.assertEqual(module.audit(s, b)['expected_batch_counts']['qualifying_contracts'], 0)

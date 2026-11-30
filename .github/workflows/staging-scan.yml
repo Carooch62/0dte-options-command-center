@@ -1,5 +1,4 @@
 name: Staging Algorithm Scan
-run-name: Staging ${{ inputs.request_id || github.run_id }}
 on:
   push:
     branches: [staging-next-20261117]
@@ -8,12 +7,6 @@ on:
     # Both DST offsets; calendar gate below admits only actual regular sessions.
     - cron: '10,25,40,55 13-20 * * 1-5'
   workflow_dispatch:
-    inputs:
-      request_id:
-        description: Public staging collection request ID
-        required: false
-        default: ""
-        type: string
 permissions:
   contents: write
 concurrency:
@@ -57,7 +50,7 @@ jobs:
         if: steps.gate.outputs.collect == 'true'
         run: |
           python scripts/prepare_scan_checkout.py
-          git sparse-checkout add /data/shadow-evidence/ /data/news-coverage-probes/
+          git sparse-checkout add --no-cone /data/shadow-evidence/ /data/news-coverage-probes/
       - name: Require isolated staging history
         if: steps.gate.outputs.collect == 'true'
         run: |
@@ -73,9 +66,6 @@ jobs:
       - name: Capture frozen evidence from the newly validated OPEN scan
         if: steps.gate.outputs.collect == 'true'
         run: python scripts/capture_staging.py
-      - name: Update prospective IWM coverage from the newly frozen inputs
-        if: steps.gate.outputs.collect == 'true'
-        run: python iwm_control_outcomes.py
       - name: Publish staging results only
         if: always() && !cancelled() && steps.gate.outputs.collect == 'true'
         run: |
