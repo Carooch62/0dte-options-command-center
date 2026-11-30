@@ -52,3 +52,8 @@ class_name = "RobinhoodCoordinator"
 tag = "robinhood-coordinator-v1"
 new_sqlite_classes = ["RobinhoodCoordinator"]
 
+# Preserve the already applied migration for the post-November 18 monitor.
+# Its binding and code remain absent from the rollback deployment.
+[[migrations]]
+tag = "position-exit-monitor-v1"
+new_sqlite_classes = ["PositionExitMonitor"]
