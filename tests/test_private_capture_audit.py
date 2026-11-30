@@ -89,6 +89,24 @@ class PrivateQuoteCoverageTests(unittest.TestCase):
             bad['quote']['instrument_id'] = 'incorrect'
             audit([self.pack([bad])])
 
+    def test_price_delta_quote_changes_are_not_inferred_from_missing_windows(self):
+        rows = [self.observation(0, bid=.18, ask=.20),
+                self.observation(5, provider_offset_seconds=2, bid=.22, ask=.23),
+                self.observation(10, provider_offset_seconds=2, bid=.20, ask=.21),
+                self.observation(15, provider_offset_seconds=2, bid=.16, ask=.17)]
+        for row in rows:
+            row['quote']['delta'] = '.40'
+        result = audit([self.pack(rows)])
+        self.assertEqual(result['price_delta_screened_entries'], 1)
+        self.assertEqual(result['price_delta_ask_to_bid_quote_signs'], {
+            '5': {'positive': 1, 'flat': 0, 'negative': 0},
+            '10': {'positive': 0, 'flat': 1, 'negative': 0},
+            '15': {'positive': 0, 'flat': 0, 'negative': 1}})
+        rows[1]['received_at'] = self.ts(6, 2)
+        result = audit([self.pack(rows)])
+        self.assertEqual(result['price_delta_ask_to_bid_quote_signs']['5'],
+                         {'positive': 0, 'flat': 0, 'negative': 0})
+
 
 if __name__ == '__main__':
     unittest.main()

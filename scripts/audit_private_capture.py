@@ -58,6 +58,7 @@ def extract(payload):
                 "key": "robinhood:" + str(inst["id"]),
                 "observed": quote.get("updated_at"), "received": o.get("received_at"),
                 "bid": quote.get("bid_price"), "ask": quote.get("ask_price"),
+                "delta": quote.get("delta"),
                 "multiplier": number(inst.get("trade_value_multiplier")),
                 "reported_status": o.get("session_status", "unverified"),
                 "eligible": True,
@@ -70,6 +71,7 @@ def extract(payload):
                 "key": "shadow:" + q["contract_id"],
                 "observed": q.get("observed_at"), "received": q.get("received_at"),
                 "bid": q.get("bid"), "ask": q.get("ask"),
+                "delta": q.get("delta"),
                 "multiplier": number(q.get("metadata_multiplier")),
                 "reported_status": "unverified",
                 "eligible": q.get("quote_check") == "QUOTE_CHECK_PASSED"
@@ -130,20 +132,33 @@ def audit(payloads):
             counts["quotes_claimed_open"] += 1
         else:
             counts["quotes_without_verified_open_session"] += 1
-        groups[(q["key"], received.astimezone(EASTERN).date().isoformat())].append((received, observed))
+        groups[(q["key"], received.astimezone(EASTERN).date().isoformat())].append((received, observed, q))
     matches = Counter()
+    quote_changes = {str(m): Counter() for m in HORIZONS}
+    screened_entries = 0
     for samples in groups.values():
         samples.sort()
         first_receipt = samples[0][0]
         counts["prospective_entry_candidates"] += 1
+        entry = samples[0][2]
+        ask, delta = number(entry["ask"]), number(entry["delta"])
+        screened = ask is not None and .10 <= ask <= .30 and delta is not None and .30 <= abs(delta) <= .50
+        if screened:
+            screened_entries += 1
         for minutes in HORIZONS:
             start = first_receipt + timedelta(minutes=minutes)
             end = start + timedelta(seconds=60)
             # Original provider clock must land in the window; quote must
             # also be received no later than its close, to avoid hindsight.
-            if any(start <= observed <= end and received <= end
-                   for received, observed in samples[1:]):
+            followups = sorted(((observed, received, quote) for received, observed, quote in samples[1:]
+                                if start <= observed <= end and received <= end))
+            if followups:
                 matches[str(minutes)] += 1
+                if screened:
+                    exit_bid = number(followups[0][2]["bid"])
+                    difference = exit_bid - ask
+                    quote_changes[str(minutes)]["positive" if difference > 1e-9 else
+                                                 "negative" if difference < -1e-9 else "flat"] += 1
     return {
         "format": "private-capture-coverage-audit-v1",
         "source_files": counts["files"],
@@ -163,6 +178,9 @@ def audit(payloads):
         "quotes_without_verified_open_session": counts["quotes_without_verified_open_session"],
         "prospective_entry_candidates": counts["prospective_entry_candidates"],
         "candidate_followup_windows": {str(m): matches[str(m)] for m in HORIZONS},
+        "price_delta_screened_entries": screened_entries,
+        "price_delta_ask_to_bid_quote_signs": {str(m): {key: quote_changes[str(m)][key]
+            for key in ("positive", "flat", "negative")} for m in HORIZONS},
         "independent_open_session_verification": False,
         "executed_returns_verified": False,
         "production_feed_approved": False,
@@ -172,6 +190,8 @@ def audit(payloads):
             "Source-reported open status is NOT independent market-session verification.",
             "A fresh quote-refresh clock is not a verified exchange bid/ask or Greek event clock.",
             "A quoted ask-to-bid change is not a fill or realizable P/L.",
+            "Price and absolute delta screens alone do not establish stock setup, contract eligibility or expected profit.",
+            "Quote signs use the first timestamp-valid follow-up in each window, with no fees or slippage estimate.",
             "Candidate follow-ups count only timestamp-valid quotes received within the explicit window.",
             "No chronological holdout, representative WATCH/PASS controls, provider permission, or feed latency certification."
         ]
