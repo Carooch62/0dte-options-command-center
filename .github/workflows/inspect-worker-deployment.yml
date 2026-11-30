@@ -17,7 +17,7 @@ jobs:
           curl --fail --silent --show-error \
             -H "Authorization: Bearer ${CF_TOKEN}" \
             "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/workers/scripts/0dte-options-command-center/deployments?per_page=5" \
-            | jq '{success,errors,deployments:(.result | map({id,created_on,versions,source}) | .[:5])}'
+            | jq '{success,errors,deployments:(.result.deployments | map({id,created_on,versions,source}) | .[:5])}'
       - name: Show edge health version
         run: |
           curl --fail --silent --show-error 'https://0dte-options-command-center.h69htk56cq.workers.dev/health' | jq '{ok,version}'
