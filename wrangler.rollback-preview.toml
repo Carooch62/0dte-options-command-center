@@ -1,0 +1,31 @@
+name = "0dte-options-command-center-nov18-preview"
+main = "worker.js"
+compatibility_date = "2026-09-28"
+workers_dev = true
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = ["/data/*", "/refresh", "/health", "/private/*"]
+
+[vars]
+APP_ENV = "preview"
+ROBINHOOD_FILL_LOOKUP_ENABLED = "false"
+FAST_SCAN_ENABLED = "false"
+ROBINHOOD_UNATTENDED_CONFIRMED = "false"
+WATCH_QUOTE_PILOT_ENABLED = "false"
+WATCH_VERIFIED_ALERTS_ENABLED = "false"
+
+[[durable_objects.bindings]]
+name = "SCAN_COORDINATOR"
+class_name = "ScanCoordinator"
+[[migrations]]
+tag = "scan-coordinator-v1"
+new_sqlite_classes = ["ScanCoordinator"]
+
+[[durable_objects.bindings]]
+name = "ROBINHOOD_COORDINATOR"
+class_name = "RobinhoodCoordinator"
+[[migrations]]
+tag = "robinhood-coordinator-v1"
+new_sqlite_classes = ["RobinhoodCoordinator"]

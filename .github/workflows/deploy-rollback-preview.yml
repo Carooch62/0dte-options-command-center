@@ -1,0 +1,43 @@
+name: Deploy November 18 rollback preview
+on:
+  push:
+    branches: [preview/nov18-rollback]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/preview/nov18-rollback'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/data/
+            /data/*.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test browser and Worker code
+        run: node --test tests/*.test.mjs
+      - name: Build assets
+        run: node scripts/build-assets.mjs
+      - name: Keep preview navigation on its own host
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          old='https://0dte-options-command-center.h69htk56cq.workers.dev'
+          new='https://0dte-options-command-center-nov18-preview.h69htk56cq.workers.dev'
+          for p in Path('public').iterdir():
+              if p.suffix in ('.html','.js','.css'):
+                  text=p.read_text()
+                  if old in text:p.write_text(text.replace(old,new))
+          PY
+      - name: Deploy rollback preview
+        run: npx wrangler@4 deploy --config wrangler.rollback-preview.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
