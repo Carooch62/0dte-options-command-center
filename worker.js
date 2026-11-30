@@ -16,6 +16,7 @@ export async function runCoordinatedQuotePilot(env){
  return response.json();
 }
 const REPO = 'Carooch62/0dte-options-command-center';
+const PUBLIC_DATA_REF = 'test/post-20261119';
 const WORKFLOW = 'market-scan.yml';
 const VERSION = '2026-11-19.position-exit-pilot';
 const ORIGINS = new Set(['https://carooch62.github.io','https://0dte-options-command-center.h69htk56cq.workers.dev']);
@@ -204,7 +205,7 @@ export default {
       }
       // Data commits do not require redeploying the Worker asset bundle.
       if(/^\/data\/(market-dashboard|market|scan-health|scan-history|scan-receipts|feedback|option-observations)\.json$/.test(url.pathname)) {
-        const r=await fetch(`https://raw.githubusercontent.com/${REPO}/main${url.pathname}?v=${Date.now()}`,{cf:{cacheTtl:0},signal:AbortSignal.timeout(15000)});
+        const r=await fetch(`https://raw.githubusercontent.com/${REPO}/${PUBLIC_DATA_REF}${url.pathname}?v=${Date.now()}`,{cf:{cacheTtl:0},signal:AbortSignal.timeout(15000)});
         return new Response(r.body,{status:r.status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
       }
       return env.ASSETS.fetch(request);
