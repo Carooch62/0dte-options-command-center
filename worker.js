@@ -1,6 +1,3 @@
-import {coordinateStaging,scheduledStagingCollection} from './staging-scheduler.js';
-import {handlePositionExits,scheduledPositionExits} from './position-exits.js';
-export {PositionExitMonitor} from './position-exits.js';
 import {handleRobinhood} from './robinhood-live.js';
 export {RobinhoodCoordinator} from './robinhood-live.js';
 import {handleShadowResearch} from './shadow-research.js';
@@ -17,7 +14,7 @@ export async function runCoordinatedQuotePilot(env){
 }
 const REPO = 'Carooch62/0dte-options-command-center';
 const WORKFLOW = 'market-scan.yml';
-const VERSION = '2026-11-19.position-exit-pilot';
+const VERSION = '2026-11-06.scan-handoff';
 const ORIGINS = new Set(['https://carooch62.github.io','https://0dte-options-command-center.h69htk56cq.workers.dev']);
 function response(body, status=200, request) {
   const origin=request?.headers.get('Origin');
@@ -45,11 +42,6 @@ export class ScanCoordinator {
 
   async fetch(request){
     return this.state.blockConcurrencyWhile(async()=>{
-      if(new URL(request.url).pathname==='/staging'){
-        const {id}=await request.json();
-        if(this.env.APP_ENV==='preview'||this.env.STAGING_COLLECTION_ENABLED!=='true')return Response.json({status:'disabled'});
-        return coordinateStaging(this.state,this.env,id,api);
-      }
       const {id,mode,scheduled}=await request.json();
       const pending=await this.state.storage.get('pending');
       const {workflow_runs:runs}=await api(scanRuns,this.env,{timeoutMs:7000});
@@ -114,17 +106,12 @@ export default {
   async scheduled(controller,env) {
     if(env.APP_ENV==='preview')return;
     const now=new Date(controller.scheduledTime);
-    if(now.getUTCMinutes()%15===10){
-      try{console.log(JSON.stringify({staging_collection:await scheduledStagingCollection(env,now)}));}
-      catch{console.log(JSON.stringify({staging_collection:'request-failed'}));}
-    }
     const legacyTick=now.getUTCMinutes()%5===1;
     if(legacyTick||(env.FAST_SCAN_ENABLED==='true'&&env.SCAN_COORDINATOR)){
       try{const result=await scheduledScan(env,now);console.log(JSON.stringify({scheduler:result,scheduled_at:controller.scheduledTime}));}
       catch(e){console.log(JSON.stringify({scheduler:'failed',error:e.message}));}
     }
     if(!legacyTick)return;
-    try{console.log(JSON.stringify({position_exits:await scheduledPositionExits(env)}));}catch{console.log(JSON.stringify({position_exits:{status:'request-failed'}}));}
     if(regularWeekday(now)&&env.WATCH_QUOTE_PILOT_ENABLED==='true'){
       try{console.log(JSON.stringify({watch_quote_pilot:await runCoordinatedQuotePilot(env)}));}
       catch{console.log(JSON.stringify({watch_quote_pilot:{status:'verification-failed'}}));}
@@ -144,7 +131,6 @@ export default {
       if(url.pathname.startsWith('/private/')||url.pathname==='/refresh')return response({ok:false,error:'Private connections and scan requests are disabled in branch previews.'},403,request);
       if(url.pathname==='/health')return response({ok:true,environment:'preview',private_connections:false,scan_requests:false},200,request);
     }
-    if(url.pathname.startsWith('/private/plaid/robinhood/position-plans')){try{return await handlePositionExits(request,env);}catch{return response({ok:false,error:'Private position service unavailable'},502,request);}}
     if(url.pathname.startsWith('/private/plaid/robinhood/')) {
       try{return await handleRobinhood(request,env)}catch{return response({ok:false,error:'Private Robinhood service unavailable'},502,request)}
     }

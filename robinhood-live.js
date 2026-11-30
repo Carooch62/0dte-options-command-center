@@ -1,9 +1,7 @@
 // Separate, private OAuth client. Never inherits the ChatGPT connection.
 import {evidenceRecords,mergeEvidence} from './private-evidence.js';
 import {contractRequest,resolveContracts,readSnapshot} from './private-candidates.js';
-import {discoveryStock,discoverOptionWatch} from './private-option-discovery.js';
-import {validateRecoveryBatch} from './private-recovery.js';
-import {accessCheck} from './plaid-sync.js';
+import {verifyAccess} from './plaid-sync.js';
 import {quoteRequestTiming} from './quote-timing.js';
 import {runWatchQuotePilot} from './watch-quote-pilot.js';
 import {marketSessions} from './market-session.js';
@@ -31,13 +29,6 @@ async function ownerRequest(env,path,body){
  const response=await credentialOwner(env).fetch('https://credentials'+path,{method:'POST',body:JSON.stringify(body||{})});
  if(!response.ok)throw Error('Robinhood authorization unavailable; reconnect or retry later');
  return response.json();
-}
-// Internal Durable Object lookup; this value never reaches a browser response.
-export async function privateStorageOwner(env){
- if(!env.ROBINHOOD_COORDINATOR)return env.CF_ACCESS_EMAIL.toLowerCase();
- const result=await ownerRequest(env,'/storage-owner');
- if(typeof result.email!=='string'||!result.email)throw Error('Private storage mapping unavailable');
- return result.email;
 }
 async function connectionState(env){
  if(env.ROBINHOOD_COORDINATOR)return ownerRequest(env,'/token');
@@ -73,10 +64,6 @@ export class RobinhoodCoordinator {
   }
   return this.state.blockConcurrencyWhile(async()=>{
   const path=new URL(request.url).pathname;
-  if(path==='/storage-owner-ready'){
-   const saved=await this.state.storage.get('storage-owner-email-v1');
-   return Response.json({ready:typeof saved==='string'&&saved.length>0});
-  }
   if(path==='/evidence-read'){
    const {day}=await request.json();if(!/^\d{4}-\d\d-\d\d$/.test(day||''))return new Response(null,{status:400});
    const raw=await this.state.storage.get('evidence:'+day);
@@ -92,31 +79,22 @@ export class RobinhoodCoordinator {
    await this.state.storage.put('evidence-days',days.slice(-30));
    return Response.json({stored:records.length});
   }
-  let storageEmail=await this.state.storage.get('storage-owner-email-v1');
-  if(storageEmail===undefined){
-   if(typeof this.env.CF_ACCESS_EMAIL!=='string'||!this.env.CF_ACCESS_EMAIL)throw Error('Private owner unavailable');
-   storageEmail=this.env.CF_ACCESS_EMAIL.toLowerCase();
-   await this.state.storage.put('storage-owner-email-v1',storageEmail);
-  }
-  if(typeof storageEmail!=='string'||!storageEmail)throw Error('Private storage mapping unavailable');
-  const storageEnv={...this.env,CF_ACCESS_EMAIL:storageEmail};
-  if(path==='/storage-owner')return Response.json({email:storageEmail});
   if(path==='/save'){
    const {sealed}=await request.json();await unseal(sealed,this.env);
    await this.state.storage.put('credential',{sealed});
-   await this.env.PLAID_STORE.delete(storageKey(storageEnv));
+   await this.env.PLAID_STORE.delete(storageKey(this.env));
    return Response.json({ok:true});
   }
   if(path==='/disconnect'){
    // Tombstone prevents an eventually consistent legacy KV read resurrecting access.
    await this.state.storage.put('credential',{sealed:null});
-   await this.env.PLAID_STORE.delete(storageKey(storageEnv));
+   await this.env.PLAID_STORE.delete(storageKey(this.env));
    return Response.json({ok:true});
   }
   if(path!=='/token')return new Response(null,{status:404});
   let stored=await this.state.storage.get('credential');
   if(stored===undefined){
-   const saved=await legacyConnection(storageEnv);
+   const saved=await legacyConnection(this.env);
    stored={sealed:saved?await seal(saved,this.env):null};
    await this.state.storage.put('credential',stored);
   }
@@ -245,26 +223,7 @@ export async function quoteWatchContracts(env, input) {
 export async function handleRobinhood(request,env){
  const requestStarted=performance.now();
  const url=new URL(request.url),path=url.pathname;
- const access=await accessCheck(request,env,Date.now(),path==='/private/plaid/robinhood/sign-in'&&request.method==='GET');
- if(access!=='ASSERTION_VERIFIED'){
-  const diagnostic=path==='/private/plaid/robinhood/sign-in'&&request.method==='GET';
-  let storageReady=null;
-  // OWNER_REJECTED is emitted only after signature, issuer and audience pass.
-  // Read mapping existence only; never initialize storage from a failed login.
-  if(diagnostic&&access==='OWNER_REJECTED'&&env.ROBINHOOD_COORDINATOR){
-   try{storageReady=(await ownerRequest(env,'/storage-owner-ready')).ready===true;}catch{/* unknown remains null */}
-  }
-  return reply({ok:false,error:'Private sign in required',...(diagnostic?{access_check:access,...(access==='OWNER_REJECTED'?{storage_mapping_ready:storageReady}:{})}:{})},401);
- }
- // Top-level navigation lets Access establish the website session before returning
- // to the selected quote. It neither inspects nor changes Robinhood credentials.
- if(path==='/private/plaid/robinhood/sign-in'){
-  if(request.method!=='GET')return reply({ok:false,error:'Use GET for private sign-in'},405,{Allow:'GET'});
-  const raw=url.searchParams.get('return_to')||'/dashboard_liquid.html?v=20261119-quote-signin';
-  let target;try{target=new URL(raw,url.origin);}catch{return reply({ok:false,error:'Invalid sign-in destination'},400);}
-  if(raw.length>3000||target.origin!==url.origin||!['/dashboard_liquid.html','/dashboard_clean.html','/candidate-quotes.html','/brokerage.html'].includes(target.pathname))return reply({ok:false,error:'Invalid sign-in destination'},400);
-  return new Response(null,{status:303,headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer',Location:target.pathname+target.search+target.hash}});
- }
+ if(!await verifyAccess(request,env))return reply({ok:false,error:'Private sign in required'},401);
  if(!configured(env))return reply({ok:false,status:'SETUP_REQUIRED',error:'Robinhood hosted sign-in is paused after authorization failed. Callback compatibility must be verified before reconnecting.'},503);
  const redirect=new URL(env.ROBINHOOD_REDIRECT_URI);
  if(redirect.protocol!=='https:'||redirect.origin!==url.origin||redirect.pathname!=='/private/plaid/robinhood/callback'||redirect.search||redirect.hash)return reply({ok:false,error:'Invalid Robinhood callback configuration'},503);
@@ -275,10 +234,6 @@ export async function handleRobinhood(request,env){
  }
  if(path==='/private/plaid/robinhood/candidates'&&request.method==='GET'){
   try{const r=await fetch(`https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/candidate-quote-batch.json?v=${Date.now()}`,{cf:{cacheTtl:0},signal:AbortSignal.timeout(15000)});return reply({ok:true,snapshot:await readSnapshot(r)});}catch{return reply({ok:false,error:'Current scanner snapshot unavailable or too large. Import a JSON snapshot instead.'},502);}
- }
- if(path==='/private/plaid/robinhood/recovery-candidates'&&request.method==='GET'){
-  const window=url.searchParams.get('window');if(!['today','week'].includes(window))return reply({ok:false,error:'Choose today or week'},400);
-  try{const r=await fetch(`https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/quote-recovery-${window}.json?v=${Date.now()}`,{cf:{cacheTtl:0},signal:AbortSignal.timeout(15000)});return reply({ok:true,snapshot:await readSnapshot(r,65536,b=>validateRecoveryBatch(b,window))});}catch{return reply({ok:false,error:'Recovery research batch is unavailable. No fallback contract was approved.'},502);}
  }
  if(path==='/private/plaid/robinhood/status'&&request.method==='GET'){
   const state=await connectionState(env),saved=state.connection,connected=!!saved&&saved.expires_at>Date.now();
@@ -312,22 +267,6 @@ export async function handleRobinhood(request,env){
   if(env.ROBINHOOD_COORDINATOR)await ownerRequest(env,'/disconnect');
   else await env.PLAID_STORE.delete(storageKey(env));
   return reply({ok:true,connected:false,revocation_note:'Stored authorization erased. Remove this client in Robinhood to revoke its provider authorization.'},200,{'Set-Cookie':cookie('',0)});
- }
- if(path==='/private/plaid/robinhood/discover'&&request.method==='POST'){
-  let ticker;try{const raw=await request.text();if(raw.length>100)throw Error();ticker=JSON.parse(raw).ticker;if(!/^[A-Z][A-Z0-9.-]{0,9}$/.test(ticker))throw Error();}catch{return reply({ok:false,error:'Select one stock ticker'},400);}
-  const saved=await connection(env);if(!saved||saved.expires_at<=Date.now()+15000)return reply({ok:false,error:'Reconnect Robinhood before checking options'},409);
-  let stage='snapshot_fetch';try{
-   const response=await fetch(`https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/market-dashboard-today.json?v=${Date.now()}`,{cf:{cacheTtl:0},signal:AbortSignal.timeout(15000)});
-   if(!response.ok||Number(response.headers.get('Content-Length'))>8000000)throw Error('Snapshot unavailable');
-   stage='snapshot_read';const raw=await response.text();if(raw.length>8000000)throw Error('Snapshot too large');
-   stage='snapshot_parse';const snapshot=JSON.parse(raw),stock=discoveryStock(snapshot,ticker);
-   if(!stock)return reply({ok:true,status:'STOCK_SETUP_UNVERIFIED',ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,reason:'Fresh qualified stock setup unavailable'});
-   stage='provider_client';const call=await marketClient(saved.access_token,['get_option_chains','get_option_instruments','get_option_quotes'],saved.expires_at);
-   stage='provider_discovery';const result=await discoverOptionWatch(stock,call);
-   if(!discoveryStock(snapshot,ticker)||result.status==='VERIFIED_WATCH'&&Date.now()-Date.parse(result.best?.quote_updated_at)>60000)
-    return reply({ok:true,status:'STOCK_SETUP_UNVERIFIED',ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,reason:'Stock setup or quote expired during verification'});
-   return reply({ok:true,ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,stock_state:stock.execution_state,...result,limitation:'Best among at most 20 contracts within 3% of the scan price, prioritizing directional out-of-the-money strikes in the nearest available expiration within seven calendar days. WATCH is research, not an entry trigger. Greeks have no separate calculation clock; confirm in Robinhood before trading.'});
-  }catch{return reply({ok:false,status:'DISCOVERY_UNAVAILABLE',reason:`${stage} failed; no option verified`},503);}
  }
  if(path==='/private/plaid/robinhood/resolve'){
   let contracts;try{const raw=await request.text();if(raw.length>10000)throw Error();contracts=contractRequest(JSON.parse(raw));}catch{return reply({ok:false,error:'Invalid exact contract request'},400);}

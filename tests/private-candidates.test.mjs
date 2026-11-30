@@ -51,11 +51,11 @@ test('nullable empty provider lists and terminal cursor are treated as missing o
  assert.equal((await resolveContracts([c],provider([instrument()],null)))[0].status,'EXACT_METADATA_MATCH');
 });
 
-test('price alone cannot pass; each missing or failed non-delta research screen excludes the contract',()=>{
+test('price alone cannot pass; each missing or failed research screen excludes the contract',()=>{
  const make=o=>projectCandidates({generated_at:'2026-10-14T14:00:00Z',candidates:[{ticker:'SPY',options:[{...c,ask:.20,...o}]}]});
  assert.equal(make({}).included_contracts,0);
- for(const field of ['quote_valid','near_atm','usable_spread','volume','dte']){const o={...research};delete o[field];assert.equal(make(o).included_contracts,0,field);}
- for(const field of ['quote_valid','near_atm','usable_spread'])assert.equal(make({...research,[field]:false}).included_contracts,0,field);
+ for(const field of ['quote_valid','near_atm','delta_ok','usable_spread','volume','dte']){const o={...research};delete o[field];assert.equal(make(o).included_contracts,0,field);}
+ for(const field of ['quote_valid','near_atm','delta_ok','usable_spread'])assert.equal(make({...research,[field]:false}).included_contracts,0,field);
  assert.equal(make({...research,volume:19}).included_contracts,0);assert.equal(make({...research,dte:15}).included_contracts,0);
 });
 test('batch respects published contract scores, two per ticker, global 20 and discloses research rejects',()=>{
@@ -66,32 +66,6 @@ test('batch respects published contract scores, two per ticker, global 20 and di
  const rejected=projectCandidates({generated_at:s.generated_at,candidates:[{ticker:'SPY',options:[{...c,ask:.20}]}]});assert.equal(rejected.price_qualifying_contracts,1);assert.equal(rejected.research_rejected_contracts,1);assert.equal(rejected.included_contracts,0);
 });
 
-test('unverified public delta can reach private quote check without passing final eligibility',()=>{
- const p=projectCandidates({generated_at:'2026-10-14T14:00:00Z',candidates:[{ticker:'SPY',options:[{...c,ask:.20,...research,delta_ok:false,greeks_verified:false,delta:0}]}]});
- assert.equal(p.included_contracts,1);assert.equal(p.candidates[0].options[0].delta_ok,undefined);
- const failed=projectCandidates({generated_at:'2026-10-14T14:00:00Z',candidates:[{ticker:'SPY',options:[{...c,ask:.20,...research,delta_ok:false,greeks_verified:true,delta:.2}]}]});assert.equal(failed.included_contracts,0);
-});
 test('old price-only batches are rejected until a screened batch is regenerated',async()=>{
  const p=projectCandidates({generated_at:'2026-10-14T14:00:00Z',candidates:[]});delete p.selection_policy;await assert.rejects(readSnapshot(Response.json(p)),/batch/);
-});
-
-test('private handoff carries bounded same-scan setup context',()=>{
- const p=projectCandidates({scan_id:'scan-1',generated_at:'2026-10-14T14:00:00Z',candidates:[{ticker:'SPY',direction:'DOWN',execution_state:'TRIGGERED',setup_qualified:true,qualification_checks:{catalyst_confirmed:true},qualification_reasons:[],bar_end:'2026-10-14T13:55:00Z',options:[{...c,ask:.2,...research}]}]});
- assert.deepEqual(p.candidates[0].options[0].setup_context,{scan_id:'scan-1',bar_end:'2026-10-14T13:55:00Z',execution_state:'TRIGGERED',setup_qualified:true,qualification_checks:{current_session_data:false,direction_confirmed:false,momentum_confirmed:false,acceleration_confirmed:false,catalyst_confirmed:true},qualification_reasons:[],direction:'DOWN',side:'put',near_atm:true,volume:20});
-});
-
-test('confirmed setups receive bounded private slots ahead of unconfirmed rows',()=>{
- const rows=Array.from({length:21},(_,n)=>({ticker:'T'+n,setup_qualified:n===20,execution_state:n===20?'TRIGGERED':'PASS',options:[{ticker:'T'+n,expiry:'2026-10-16',strike:10,side:'call',ask:.2,quote_valid:true,near_atm:true,delta_ok:true,usable_spread:true,volume:20,dte:2}]}));
- const p=projectCandidates({generated_at:'2026-10-14T14:00:00Z',scan_id:'s',candidates:rows});assert.equal(p.included_contracts,20);assert.equal(p.candidates[0].ticker,'T20');
-});
-
-test('batch counts setup reasons across eligible groups and preserves explicit checks',()=>{
- const p=projectCandidates({generated_at:'2026-10-14T14:00:00Z',candidates:[{ticker:'SPY',setup_qualified:false,qualification_reasons:['Company-specific catalyst not confirmed'],qualification_checks:{catalyst_confirmed:false,momentum_confirmed:true},options:[{...c,ask:.20,...research}]}]});
- assert.equal(p.setup_rejection_counts['Company-specific catalyst not confirmed'],1);
- assert.equal(p.candidates[0].options[0].setup_context.qualification_checks.momentum_confirmed,true);
-});
-
-test('known stock direction excludes the opposite option side from private slots',()=>{
- const p=projectCandidates({generated_at:'2026-10-14T14:00:00Z',candidates:[{ticker:'SPY',direction:'DOWN',options:[{...c,side:'call',ask:.2,...research},{...c,side:'put',ask:.2,...research}]}]});
- assert.equal(p.included_contracts,1);assert.equal(p.candidates[0].options[0].side,'put');
 });

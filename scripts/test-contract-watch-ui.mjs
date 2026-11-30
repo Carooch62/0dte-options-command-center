@@ -3,14 +3,13 @@ import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright');
-const files=new Set(['index.html','dashboard_liquid.html','dashboard_clean.html','dashboard-clean-app.js','dashboard-option-quotes.js','dashboard-quote-validation.js','quote-poller.js','dashboard-position-plans.js','private-request.js','candidate-quotes.js','robinhood-review.js','quote-timing.js','coverage-report.js','dashboard-logic.js','dashboard-delivery.js','dashboard-mobile.css','dashboard-workspace.css','connection-ui.css','trade-review.js','signal-checklist.js','refresh-progress.js','contract-watch.js','trade-exit-assistant.js','exit-benchmarks.js']);
+const files=new Set(['index.html','dashboard_liquid.html','dashboard_clean.html','dashboard-clean-app.js','coverage-report.js','dashboard-logic.js','dashboard-delivery.js','dashboard-mobile.css','connection-ui.css','trade-review.js','signal-checklist.js','refresh-progress.js','contract-watch.js','trade-exit-assistant.js','exit-benchmarks.js']);
 const server=createServer(async(req,res)=>{try{const path=new URL(req.url,'http://localhost').pathname.slice(1);if(!files.has(path)){res.writeHead(404);res.end();return;}res.setHeader('Content-Type',path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'text/html');res.end(await readFile(new URL('../'+path,import.meta.url)));}catch{res.writeHead(500);res.end();}});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
 try{
  browser=await chromium.launch({headless:true});
- for(const width of [390,430,1280]){
- const page=await browser.newPage({viewport:{width,height:844},timezoneId:'America/New_York'}),errors=[];
+ const page=await browser.newPage({viewport:{width:390,height:844},timezoneId:'America/New_York'}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('0.20'):dialog.accept());
  await page.clock.install({time:new Date('2026-11-02T14:50:00Z')});
@@ -34,18 +33,6 @@ try{
  await page.route('https://**/*',route=>route.request().url().includes('/health')?route.fulfill({json:{latestRun:null}}):route.abort());
  await page.goto(`http://127.0.0.1:${server.address().port}/index.html`);
  await page.waitForURL('**/dashboard_liquid.html');
- assert.match(await page.locator('#filterSummary').innerText(),/Watch states/);
- await page.locator('#allStocks').click();
- assert.equal(await page.locator('#state').inputValue(),'ALL');
- assert.match(await page.locator('#filterSummary').innerText(),/All states, including SKIP/);
- await page.locator('#filterPanel > summary').click();
- await page.locator('#state').selectOption('ACTIVE');
- await page.locator('#filterPanel > summary').click();
- for(const id of ['earlyWatchPanel','laterExpiryShadowPanel','contractWatchPanel','cleanChanges']){
-  const disclosure=page.locator('#'+id+' > details');assert.equal(await disclosure.evaluate(el=>el.open),false);
-  await disclosure.locator(':scope > summary').click();assert.equal(await disclosure.evaluate(el=>el.open),true);
-  if(id!=='contractWatchPanel')await disclosure.locator(':scope > summary').click();
- }
  await page.locator('#contractWatchList').filter({hasText:'TEST'}).waitFor();
  const manual=page.locator('#board > article .purchase-action button');
  await manual.waitFor({state:'visible'});assert.equal(await manual.innerText(),'Record an option purchase');
@@ -59,7 +46,6 @@ try{
  await page.locator('#check').click();
  await page.locator('#contractWatchList').filter({hasText:'live quote and setup recheck required'}).waitFor();
  assert.deepEqual(snapshotRequests,['today','today']);
- assert.equal(await page.locator('#contractWatchPanel > details').evaluate(el=>el.open),true,'data refresh preserves expansion');
  await page.locator('#expiration').evaluate(select=>{select.value='week';select.dispatchEvent(new Event('input',{bubbles:true}));});
  await page.locator('#board').getByText('No expiration in this window',{exact:true}).waitFor();
  assert.deepEqual(snapshotRequests,['today','today','full']);
@@ -90,36 +76,14 @@ try{
  assert.equal(await page.locator('#exitReviewPanel tbody tr').count(),3);
  assert.equal(await page.locator('#jloss').inputValue(),'0.33');
  // A confirmed provider execution retains seconds and cannot be journalled twice.
- await page.locator('#addTrade').evaluate(button=>{button.dataset.executionId='11111111-1111-4111-8111-111111111111';button.dataset.executedAt='2026-11-02T14:49:30.123Z';});
+ await page.locator('#addTrade').evaluate(button=>{button.dataset.executionId='11111111-1111-4111-8111-111111111111';button.dataset.executedAt='2026-11-02T14:49:30Z';});
  await page.locator('#addTrade').click();
  const captured=await page.evaluate(()=>JSON.parse(localStorage.getItem('0dteJournal')));
- assert.equal(captured.length,2);assert.equal(captured[0].time,'2026-11-02T14:49:30.123Z');
+ assert.equal(captured.length,2);assert.equal(captured[0].time,'2026-11-02T14:49:30Z');
  await page.locator('#addTrade').click();assert.match(await page.locator('#journalNotice').innerText(),/already recorded/);
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('0dteJournal')).length),2);
- await record.click();
- assert.match(await page.locator('#purchaseExitDraft').innerText(),/\$0.20/);
- // Editing an older fill must replace the prior draft and preserve exact execution time.
- await page.locator('#journal [data-edit]').first().click();
- await page.locator('#purchaseExitDraft').getByText(/your edited checkpoint/).first().waitFor();
- assert.match(await page.locator('#purchaseExitDraft').innerText(),/\$0.50/);
- await page.locator('#addTrade').click();
- assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('0dteJournal'))[0].time),'2026-11-02T14:49:30.123Z');
- await page.locator('#journal [data-edit]').last().click();
- await page.locator('#purchaseExitDraft').getByText(/your edited checkpoint/).first().waitFor();
- assert.equal(await page.locator('#jloss').inputValue(),'0.33');
- assert.match(await page.locator('#purchaseExitDraft').innerText(),/\$0.33/);
- const beforeBackup=await page.evaluate(()=>JSON.parse(localStorage.getItem('0dteJournal')));
- const downloadEvent=page.waitForEvent('download');await page.locator('#export').click();const backupPath=await (await downloadEvent).path();
- const backup=JSON.parse(await readFile(backupPath,'utf8'));assert.deepEqual(backup.trades,beforeBackup);
- await page.evaluate(()=>localStorage.removeItem('0dteJournal'));await page.reload();
- await page.locator('#import').setInputFiles({name:'synthetic-backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(backup))});
- await page.waitForFunction(n=>JSON.parse(localStorage.getItem('0dteJournal')).length===n,beforeBackup.length);
- assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('0dteJournal'))),beforeBackup);
- await page.locator('#import').setInputFiles({name:'synthetic-backup-again.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(backup))});
- assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('0dteJournal'))),beforeBackup);
  assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  console.log('Contract watch render, transition, removal and mobile width passed');
  await page.close();
- }
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 
