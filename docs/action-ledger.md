@@ -596,3 +596,31 @@ by their separate prospective/live evidence. No production scores, eligibility,
 alerts, trades, or unrelated automations changed. The official NYSE calendar
 has regular November 24–25 sessions, Thanksgiving closure November 26 and a
 November 27 close at 13:00 ET for equities (13:15 for eligible options).
+
+### November 30 closing review follow-up — evidence-only review
+
+The completed November 30 regular-session closing review found no supported
+production scoring or alert change. Public scan receipts show 80 generated
+snapshots through 21:07:50Z. The latest validated health was DEGRADED:
+198/202 stock rows, 13 SUCCESS of 76 attempted option chains, 62
+EMPTY_UNVERIFIED and one SOURCE_FAILURE. The same-day verified-delta count
+was zero in receipts that reported it; the final receipt omits that count.
+Do not interpret the unreported count as zero. A separate
+`data/closing-evidence/2026-11-30.json` file was not published at the
+16:34 ET check. Missing final bars and provider/source clocks remain missing,
+not retroactively available before entry. The public option-observation file
+still ends on November 18, so it cannot establish November 30 missed
+qualified contracts or false signals. These are public delayed/research
+coverage findings, not private live broker quote acceptance.
+
+The supported `staging-next-20261117` health file still identifies a November
+19 collection (19:05:39Z); its IWM control report was checked November 28
+and has zero coverage-eligible sessions. Do not count the workflow schedule or
+an off-hours skip as a fresh OPEN packet. Keep public 5/15/30 research outcomes
+separate from private 5/10/15 quote evidence. Next: diagnose the high
+EMPTY_UNVERIFIED chain fraction under the existing source-recovery work,
+collect original post-close clocks, and verify future staging OPEN packets.
+U01 live-broker renewal and U03/U04 prospective strategy acceptance remain
+independent gates. This ledger note is prepared in a review branch only; it
+is not a deployed fix or live-verified improvement. No account activity,
+private quote details, scores, thresholds, eligibility or alerts are changed.
