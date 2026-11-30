@@ -1,3 +1,10 @@
+// Keep the already-created Durable Object class exported during the November 18 rollback.
+// Existing encrypted state remains in Cloudflare; no background monitoring runs here.
+export class PositionExitMonitor {
+  constructor(state) { this.state = state; }
+  async fetch() { return Response.json({ok:false,error:'Position monitoring is unavailable in this rollback.'},{status:503}); }
+  async alarm() { /* Historical pending alarms stop without changing stored plans. */ }
+}
 import {handleRobinhood} from './robinhood-live.js';
 export {RobinhoodCoordinator} from './robinhood-live.js';
 import {handleShadowResearch} from './shadow-research.js';
