@@ -48,6 +48,14 @@ test('current scanner layouts label source timestamps in Eastern rather than bro
  }
 });
 
+test('research contract matches are not labeled as executable entries',()=>{
+ for(const file of ['dashboard-app.js','dashboard-clean-app.js']){
+  const app=readFileSync(new URL('../'+file,import.meta.url),'utf8');
+  assert.match(app,/Contract: RESEARCH FILTER MATCH · LIVE ENTRY UNVERIFIED/);
+  assert.doesNotMatch(app,/Contract: QUALIFIES UNDER YOUR FILTERS/);
+ }
+});
+
 test('streamlined status legend explains all displayed scanner states without implying a live entry',()=>{
  const html=readFileSync(new URL('../dashboard_clean.html',import.meta.url),'utf8');
  const legend=html.slice(html.indexOf('<details id="statusLegend"'),html.indexOf('id="candidateBoard"'));
