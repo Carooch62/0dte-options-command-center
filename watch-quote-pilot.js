@@ -11,7 +11,14 @@ export function triggeredQuoteCandidates(snapshot, now) {
  const generatedAt=Date.parse(snapshot?.generated_at);
  if(snapshot?.market_session!=='OPEN'||!snapshot.scan_id||!Array.isArray(snapshot.candidates)||
     !Number.isFinite(generatedAt)||generatedAt>now||now-generatedAt>5*60_000)return [];
- const candidates=snapshot.candidates.filter(c=>['TRIGGERED','CONFIRMED'].includes(c.execution_state)).map(c=>{
+ const candidates=snapshot.candidates.filter(c=>{
+  const checks=c.qualification_checks,bar=Date.parse(c.bar_end);
+  return ['TRIGGERED','CONFIRMED'].includes(c.execution_state)&&c.setup_qualified===true&&
+   Number.isFinite(bar)&&bar<=now&&now-bar<=5*60_000&&
+   checks?.current_session_data===true&&checks.direction_confirmed===true&&
+   checks.catalyst_confirmed===true&&(checks.momentum_confirmed===true||checks.acceleration_confirmed===true)&&
+   Array.isArray(c.qualification_reasons)&&c.qualification_reasons.length===0;
+ }).map(c=>{
   const side=c.direction==='UP'?'call':c.direction==='DOWN'?'put':null;
   const options=[...(c.options||[]),...Object.values(c.expiry_groups||{}).flatMap(group=>group?.options||[])];
   return {...c,options:side?options.filter(option=>option.side===side):[],expiry_groups:{}};
@@ -27,7 +34,11 @@ export function makeWatchQuoteSnapshot(snapshot){
   const sources=snapshot.candidates.filter(c=>c.ticker===selected.ticker&&c.execution_state===selected.execution_state);
   const original=sources.flatMap(source=>[...(source.options||[]),...Object.values(source.expiry_groups||{}).flatMap(g=>g?.options||[])]).find(o=>o.side===option.side&&o.expiry===option.expiry&&Number(o.strike)===Number(option.strike));
   const keys=['contract_id','expiry','side','strike','ask','quote_valid','near_atm','delta_ok','usable_spread','volume','dte','contract_score'];
-  return {ticker:selected.ticker,direction:option.side==='call'?'UP':'DOWN',execution_state:selected.execution_state,options:[Object.fromEntries(keys.filter(k=>k in original).map(k=>[k,original[k]]))]};
+  const source=sources[0];
+  return {ticker:selected.ticker,direction:option.side==='call'?'UP':'DOWN',execution_state:selected.execution_state,
+   bar_end:source.bar_end,setup_qualified:source.setup_qualified,qualification_checks:source.qualification_checks,
+   qualification_reasons:source.qualification_reasons,
+   options:[Object.fromEntries(keys.filter(k=>k in original).map(k=>[k,original[k]]))]};
  });
  return {format:'watch-pilot-v1',scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,market_session:snapshot.market_session,candidates};
 }

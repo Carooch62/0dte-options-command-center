@@ -85,7 +85,7 @@ function render(){
  const rows=candidateQuotes(scanner,observations);
  const within=rows.filter(r=>r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='WITHIN_LIMIT').length,above=rows.filter(r=>r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='ABOVE_LIMIT').length;
  const best=bestVerifiedContract(scanner,rows);
- $('quote-summary').textContent=`${within} fresh quotes within $0.30 · ${above} fresh quotes above limit · ${rows.length-within-above} unverified or requires recheck. ${best?`Best verified watch in this ${rows.length}-contract batch: ${best.contract} · ask $${best.ask.toFixed(2)} · delta ${best.delta.toFixed(2)} · spread ${best.spread_pct.toFixed(1)}%. Review remaining filters and current quote before any trade.`:'No contract in this batch has both a current confirmed stock setup and passing private quote, price and delta checks.'}`;
+ $('quote-summary').textContent=`${within} fresh quotes within $0.30 · ${above} fresh quotes above limit · ${rows.length-within-above} unverified or requires recheck. ${best?`Core-screen watch in this ${rows.length}-contract batch: ${best.contract} · ask $${best.ask.toFixed(2)} · delta ${best.delta.toFixed(2)} · spread ${best.spread_pct.toFixed(1)}%. At the displayed ask, a later exit bid must reach at least $${best.ask.toFixed(2)} to break even before fees (current bid $${best.bid.toFixed(2)}). Profitability and remaining filters are unverified; refresh before any decision.`:'No contract in this batch has both a current confirmed stock setup and passing private quote, price and delta checks.'}`;
 
  for(const row of rows.filter(r=>!$('verified-only').checked||r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='WITHIN_LIMIT')){
  const tr=document.createElement('tr');
