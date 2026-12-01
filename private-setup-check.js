@@ -9,7 +9,7 @@ export function privateSetupCheck(batch,context,quote,now=Date.now()){
     checks.momentum_confirmed!==true&&checks.acceleration_confirmed!==true||
     !Array.isArray(context.qualification_reasons)||context.qualification_reasons.length)
   return {label:'Stock qualification checks incomplete or inconsistent'};
- if(context.execution_state==='SECOND-WAVE')return {label:'Qualified watch · stock trigger pending'};
+ if(['WATCH','SECOND-WAVE'].includes(context.execution_state))return {label:'Qualified watch · stock trigger pending'};
  if(!['TRIGGERED','CONFIRMED'].includes(context.execution_state))return {label:'Stock setup not confirmed'};
  if(context.direction!==(context.side==='call'?'UP':'DOWN')||context.near_atm!==true||!(context.volume>=20)||!Number.isInteger(context.dte)||context.dte<0||context.dte>14)return {label:'Stock direction, expiry or contract liquidity fail'};
  if(quote.status!=='QUOTE_CHECK_PASSED'||quote.premium_status!=='WITHIN_LIMIT'||quote.delta_check!=='PREFERRED_RANGE'||!Number.isFinite(quote.age_seconds)||quote.age_seconds<0||quote.age_seconds>60)return {label:'Private quote, price or delta not confirmed'};

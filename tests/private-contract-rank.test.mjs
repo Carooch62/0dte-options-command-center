@@ -11,6 +11,7 @@ test('ranks current verified candidates by delta fit then spread',()=>{
  assert.equal(bestVerifiedContract(batch,[quote('a',.4,{bid:.19,spread_pct:5}),quote('b',.4)],now)?.contract,'a');
 });
 test('never promotes stale, unmatched, wrong-direction or unverified candidates',()=>{
+ assert.equal(bestVerifiedContract({...batch,candidates:[{ticker:'ABC',options:[{contract_id:'a',setup_context:{...context,execution_state:'WATCH'}}]}]},[quote('a',.4)],now),null);
  assert.equal(bestVerifiedContract(batch,[quote('a',.4,{age_seconds:65})],now),null);
  assert.equal(bestVerifiedContract(batch,[quote('a',.4,{delta_check:'UNAVAILABLE'})],now),null);
  assert.equal(bestVerifiedContract(batch,[quote('a',.4,{ask:.31})],now),null);
