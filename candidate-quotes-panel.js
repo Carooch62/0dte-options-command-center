@@ -46,6 +46,7 @@ catch{recoveryMessage='No usable saved session. Load a batch; expired or damaged
 function renderWorkflow(rows=[]){
  if(previewMode){
   $('capture-refresh').disabled=true;
+  $('capture-action').textContent='Review isolated research and imported quote evidence.';
   $('workflow-help').textContent='Test mode: load isolated research, import a quote file, and inspect original timestamps. Live broker matching and refresh are unavailable here.';
   $('workflow-stage').textContent='Test research → Local quote import → Review';
   $('batch-identity').textContent=scanner?`${scannerSource} · Batch ${scanner.scan_id||'unknown'} · Generated ${scanner.generated_at||'unknown'}`:'No batch loaded.';
