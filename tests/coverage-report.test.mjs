@@ -19,7 +19,8 @@ test('attempted failures and unknown chains remain incomplete even at full cover
 });
 
 test('visible chain warning reports source gaps without inventing status counts',()=>{
- assert.match(coverageHeadline({chains_attempted:76,chain_status_counts:{SUCCESS:13,EMPTY_UNVERIFIED:62,SOURCE_FAILURE:1}}),/13\/76 succeeded.*62 empty\/unverified.*1 source failed.*incomplete/);
+ assert.match(coverageHeadline({chains_attempted:76,chain_status_counts:{SUCCESS:13,EMPTY_UNVERIFIED:62,SOURCE_FAILURE:1}}),/Same-day.*13\/76 succeeded.*62 same-day empty\/unverified.*1 source failed.*incomplete/);
+ assert.match(coverageHeadline({chains_attempted:2,chain_status_counts:{SUCCESS:1,EMPTY_UNVERIFIED:1}},[{chain_status:'EMPTY_UNVERIFIED',expiry_groups:{week:{options:[{dte:3}]}}}]),/1 of the same-day unverified chains returned 1–14 DTE contracts/);
  assert.equal(coverageHeadline({chains_attempted:10,chain_status_counts:{SUCCESS:10}}),'');
  assert.match(coverageHeadline({chains_attempted:10,chain_status_counts:{SUCCESS:9}}),/counts incomplete/);
  assert.equal(coverageHeadline({chains_attempted:10}), '');

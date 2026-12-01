@@ -16,14 +16,15 @@ export function coverageReport(coverage = {}) {
   };
 }
 
-export function coverageHeadline(coverage = {}) {
+export function coverageHeadline(coverage = {}, candidates = []) {
   const attempted=coverage?.chains_attempted,counts=coverage?.chain_status_counts;
   if(!Number.isSafeInteger(attempted)||attempted<=0||!counts||typeof counts!=='object'||Array.isArray(counts))return '';
   const entries=Object.entries(counts);
   if(entries.some(([,n])=>!Number.isSafeInteger(n)||n<0)||entries.reduce((sum,[,n])=>sum+n,0)!==attempted)return 'Option-chain status counts incomplete; review coverage details.';
   const success=counts.SUCCESS||0,empty=counts.EMPTY_UNVERIFIED||0,failed=counts.SOURCE_FAILURE||0;
   if(!empty&&!failed&&success===attempted)return '';
-  return `Option-chain coverage: ${success}/${attempted} succeeded${empty?` · ${empty} empty/unverified`:''}${failed?` · ${failed} source failed`:''}. Missed-candidate review is incomplete.`;
+  const later = Array.isArray(candidates) ? candidates.filter(row => row.chain_status === 'EMPTY_UNVERIFIED' && ['week', 'two_weeks'].some(key => row.expiry_groups?.[key]?.options?.length > 0)).length : 0;
+  return `Same-day option-chain coverage: ${success}/${attempted} succeeded${empty?` · ${empty} same-day empty/unverified`:''}${failed?` · ${failed} source failed`:''}.${later ? ` ${later} of the same-day unverified chains returned 1–14 DTE contracts for separate screening.` : ''} Missed-candidate review is incomplete.`;
 }
 
 export function sourceGaps(coverage = {}, candidates = []) {
