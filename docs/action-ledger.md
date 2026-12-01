@@ -624,3 +624,28 @@ U01 live-broker renewal and U03/U04 prospective strategy acceptance remain
 independent gates. This ledger note is prepared in a review branch only; it
 is not a deployed fix or live-verified improvement. No account activity,
 private quote details, scores, thresholds, eligibility or alerts are changed.
+
+### December 1 closing review follow-up — evidence-only review
+
+The completed regular-session review found no confirmed fill to assess against
+a pre-entry stock setup, and no basis for a production algorithm change.
+Private account details are intentionally omitted. On main, the last published
+validated scan was generated at 20:57:28Z and remained DEGRADED: 205/209 stock
+rows, four SUCCESS of 76 attempted option chains and 72 EMPTY_UNVERIFIED.
+The 78 December 1 public scan receipts do not report a same-day verified-delta
+count; missing is not zero. Main's public option-observation file still ends
+November 18. A distinct December 1 closing-evidence file was unavailable at
+the 17:23 ET check, so final-bar and source-clock completeness cannot be
+inferred. Later post-close observations must not be moved before entry.
+
+An owner-retained private 5/10/15 quote research cohort exists separately;
+it lacks stock-setup confirmation and does not establish eligible missed
+trades or realized returns. Do not combine it with public 5/15/30 research
+outcomes or publish its contract/price details. Supported staging health still
+points to the November 19 19:05:39Z collection; the IWM control report checked
+November 28 has zero coverage-eligible sessions. A schedule is not a fresh
+OPEN packet. The public source-recovery and original-clock collection work
+remains prioritized under existing A06/U01/U03/U04 gates. Diagnose the
+EMPTY_UNVERIFIED cause before changing request budgets, eligibility, scoring
+or alerts. This is a review-branch ledger update only, not a tested code fix,
+deployment or live verification. No trading or production behavior changed.
