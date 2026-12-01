@@ -32,12 +32,13 @@ jobs:
           from pathlib import Path
           old='https://0dte-options-command-center.h69htk56cq.workers.dev'
           new='https://0dte-options-command-center-test.h69htk56cq.workers.dev'
+          pages_dashboard='https://carooch62.github.io/0dte-options-command-center/dashboard_liquid.html'
           production_data='https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/'
           test_data='https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/test/post-20261119/data/'
           for p in Path('public').iterdir():
               if p.suffix in ('.html','.js','.css'):
                   text=p.read_text()
-                  p.write_text(text.replace(old,new).replace(production_data,test_data))
+                  p.write_text(text.replace(old,new).replace(production_data,test_data).replace(pages_dashboard,new+'/dashboard_liquid'))
           PY
       - name: Check isolated public data references
         run: |
@@ -47,6 +48,10 @@ jobs:
           fi
           if grep -Rl 'https://0dte-options-command-center.h69htk56cq.workers.dev' public; then
             echo 'Production Worker reference remains in test assets'
+            exit 1
+          fi
+          if grep -Rl 'https://carooch62.github.io/0dte-options-command-center/dashboard_liquid.html' public; then
+            echo 'Production Pages dashboard reference remains in test assets'
             exit 1
           fi
       - name: Deploy isolated test Worker
