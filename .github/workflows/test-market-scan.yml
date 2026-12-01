@@ -5,7 +5,7 @@ on:
     paths: ['.github/workflows/test-market-scan.yml']
   workflow_dispatch:
   schedule:
-    # 9:40 a.m. ET across daylight and standard time.
+    # 9:40 a.m. ET across daylight and standard time. GitHub may queue scheduled runs late.
     - cron: '40 13,14 * * 1-5'
 permissions:
   contents: write
