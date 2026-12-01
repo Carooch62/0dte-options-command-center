@@ -158,7 +158,7 @@ test('metadata resolution checks returned identities before automatic refresh',a
 test('resolved metadata triggers quotes, preserves unresolved contracts, and evaluates live ask',async()=>{
  const id='bbdbf613-f3e0-4f68-9cc7-fc090ca84e24',now=new Date().toISOString(),c={ticker:'SPY',strike:778,side:'call',expiry:'2026-10-12'};
  const h=await harness([Response.json({results:[{contract:c,status:'EXACT_METADATA_MATCH',instrument:{id,chain_symbol:'SPY',strike_price:778,type:'call',expiration_date:c.expiry,state:'active',tradability:'tradable',trade_value_multiplier:100,sellout_datetime:'2099-01-01T00:00:00Z'}}]}),Response.json({received_at:now,observations:[{quote:{instrument_id:id,bid_price:'.29',ask_price:'.30',updated_at:now}}]})]);
- await h.get('resolve').onclick();assert.deepEqual(h.calls.map(x=>x[0]),['/private/plaid/robinhood/resolve','/private/plaid/robinhood/quotes']);assert.equal(h.get('rows').children[0].children[3].textContent,'Within $0.30');
+ await h.get('resolve').onclick();assert.deepEqual(h.calls.map(x=>x[0]),['/private/plaid/robinhood/resolve','/private/plaid/robinhood/quotes']);assert.equal(h.get('rows').children[0].children[3].textContent,'Within $0.10–$0.30');
 });
 test('reload restores history and mapping without fetching or resetting timestamps',async()=>{
  const id='bbdbf613-f3e0-4f68-9cc7-fc090ca84e24',now=new Date().toISOString();
@@ -172,7 +172,7 @@ test('reload restores history and mapping without fetching or resetting timestam
  const cleared=await harness([],h.storage,false);await cleared.get('clear-session').onclick();assert.equal(h.storage.has(SESSION_KEY),false);
 });
 test('fresh-only filter hides above-limit quotes without losing refresh mappings',async()=>{
- const h=await harness();h.get('verified-only').checked=true;h.get('verified-only').onchange();assert.equal(h.get('rows').children.length,0);assert.equal(h.get('refresh').disabled,false);assert.match(h.get('quote-summary').textContent,/1 fresh quotes above limit/);
+ const h=await harness();h.get('verified-only').checked=true;h.get('verified-only').onchange();assert.equal(h.get('rows').children.length,0);assert.equal(h.get('refresh').disabled,false);assert.match(h.get('quote-summary').textContent,/1 above \$0.30/);
 });
 test('blocked tab storage does not prevent quote rendering and warns to export',async()=>{
  const storage={get(){throw Error('blocked');},set(){throw Error('quota');},delete(){}};

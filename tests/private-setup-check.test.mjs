@@ -12,5 +12,5 @@ test('same scan core status requires all fresh and verified evidence',()=>{
  assert.doesNotMatch(privateSetupCheck(batch,context,{...quote,delta_check:'OUTSIDE_PREFERRED_RANGE'},now).label,/Core setup/);
  assert.doesNotMatch(privateSetupCheck(batch,context,quote,now+9*60000).label,/Core setup/);
  for(const changed of [{dte:15},{dte:undefined}])assert.doesNotMatch(privateSetupCheck(batch,{...context,...changed},quote,now).label,/Core setup/);
- for(const changed of [{bid:.13},{bid:.16,ask:.20},{bid:undefined},{ask:.31}])assert.doesNotMatch(privateSetupCheck(batch,context,{...quote,...changed},now).label,/Core setup/);
+ for(const changed of [{bid:.13},{bid:.16,ask:.20},{bid:undefined},{ask:.31},{bid:.08,ask:.09}])assert.doesNotMatch(privateSetupCheck(batch,context,{...quote,...changed},now).label,/Core setup/);
 });

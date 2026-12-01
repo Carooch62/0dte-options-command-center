@@ -43,6 +43,7 @@ test('guidance distinguishes metadata, price limit and refresh problems',()=>{
  assert.match(quoteGuidance({reasons:['NONSTANDARD_OR_UNKNOWN_MULTIPLIER']}),/refreshing the price cannot/);
  assert.match(quoteGuidance({reasons:['STALE_QUOTE']}),/Refresh matched/);
  assert.match(quoteGuidance({reasons:[],premium_status:'ABOVE_LIMIT'}),/above \$0.30/);
+ assert.match(quoteGuidance({reasons:[],premium_status:'BELOW_FLOOR'}),/below the \$0.10 target/);
 });
 test('export preserves quote clocks, excludes account metadata and uses quote receipt as decision',()=>{
  const history=appendQuoteEvidence(snapshot,[observation],[],now),exported=quoteEvidenceInput(snapshot,history,'2026-10-14T15:01:00Z');

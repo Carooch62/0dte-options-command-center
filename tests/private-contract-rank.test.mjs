@@ -14,6 +14,7 @@ test('never promotes stale, unmatched, wrong-direction or unverified candidates'
  assert.equal(bestVerifiedContract(batch,[quote('a',.4,{age_seconds:65})],now),null);
  assert.equal(bestVerifiedContract(batch,[quote('a',.4,{delta_check:'UNAVAILABLE'})],now),null);
  assert.equal(bestVerifiedContract(batch,[quote('a',.4,{ask:.31})],now),null);
+ assert.equal(bestVerifiedContract(batch,[quote('a',.4,{bid:.08,ask:.09})],now),null);
  assert.equal(bestVerifiedContract(batch,[quote('a',.4,{bid:.13})],now),null);
  assert.equal(bestVerifiedContract(batch,[quote('other',.4)],now),null);
  assert.equal(bestVerifiedContract(batch,[quote('a',.4)],now+9*60000),null);
