@@ -1,5 +1,5 @@
 name: Isolated test market scan
-# Manual freshness check: 2026-12-01 14:31 ET
+# Manual pattern validation check: 2026-12-01 15:14 ET
 on:
   push:
     branches: [main]
