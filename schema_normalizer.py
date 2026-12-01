@@ -31,6 +31,29 @@ def ticker_explicit(ticker,item):
     pattern=re.compile(r'(?<![A-Z0-9])'+re.escape(ticker)+r'(?![A-Z0-9])',re.I)
     return bool(pattern.search(str(item.get('title',''))) or pattern.search(str(item.get('url',''))))
 
+def timestamp(value):
+    if not isinstance(value,str): return None
+    try:
+        parsed=datetime.fromisoformat(value.replace('Z','+00:00'))
+        return parsed.astimezone(timezone.utc) if parsed.tzinfo else None
+    except ValueError: return None
+
+def catalyst_evidence(row,now):
+    """Point-in-time provenance only; headline wording never proves trade direction."""
+    bar=timestamp(row.get('bar_end'))
+    candidates=[]
+    for item in row.get('news_items',[]):
+        if item.get('level') not in ('DIRECT','LIKELY'): continue
+        published=timestamp(item.get('published_at'))
+        retrieved=timestamp(item.get('retrieved_at'))
+        chronological=bool(bar and published and retrieved and published<=bar<=now and published<=retrieved<=now)
+        candidates.append({'published_at':item.get('published_at'), 'retrieved_at':item.get('retrieved_at'),
+                           'source':item.get('source'), 'url':item.get('url'),
+                           'headline_level':item['level'], 'chronology':'VALID' if chronological else 'UNVERIFIED'})
+    return {'mode':'SHADOW_RESEARCH_ONLY','ranking_effect':'NONE','eligibility_effect':'NONE',
+            'direction_status':'UNVERIFIED','primary_event_status':'UNVERIFIED',
+            'evidence':candidates[:6]}
+
 def normalize(data,now=None):
     now=now or datetime.now(timezone.utc)
     for x in data.get('candidates',[]):
@@ -83,6 +106,7 @@ def normalize(data,now=None):
         x['catalyst_level']='DIRECT' if any(n['level']=='DIRECT' for n in items) else 'LIKELY' if any(n['level']=='LIKELY' for n in items) else 'NONE'
         x['catalyst_type']='Company-specific event' if x['catalyst_level']=='DIRECT' else 'Company-specific news' if x['catalyst_level']=='LIKELY' else 'None confirmed'
         x['catalyst']=x['catalyst_level']!='NONE'
+        x['catalyst_evidence']=catalyst_evidence(x,now)
         confirmation=x['momentum_confirmed'] or x['acceleration_confirmed']
         x['setup_qualified']=bool(x['catalyst'] and confirmation)
         x['qualification_checks']={'current_session_data':bool(current),'direction_confirmed':bool(x['direction_confirmed']),
