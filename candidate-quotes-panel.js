@@ -110,7 +110,8 @@ function render(){
  const labels=['Contract','Bid / ask','Age (seconds)','$0.30 live ask','Quote check','Setup eligibility'];
  const source=scanner.candidates.flatMap(c=>c.options||[]).find(o=>(o.contract_id||`${o.ticker} ${o.strike} ${o.side} ${o.expiry}`)===row.contract);
  const setup=privateSetupCheck(scanner,source?.setup_context,row);
- const values=[row.contract,row.bid===undefined?'Unknown':`${row.bid} / ${row.ask}`,Number.isFinite(row.age_seconds)?row.age_seconds.toFixed(1):'Unknown',row.premium_status==='WITHIN_LIMIT'?'Within $0.30':row.premium_status==='ABOVE_LIMIT'?'Above $0.30 · outside budget':'Unknown · quote check required',previewMode&&row.reasons.includes('NO_CONTRACT_MATCH')?'No imported quote matches this exact contract.':quoteGuidance(row),setup.label];
+ const guidance=previewMode&&row.reasons.includes('NO_CONTRACT_MATCH')?'No imported quote matches this exact contract.':previewMode&&row.reasons.includes('STALE_QUOTE')?'Imported quote is older than 60 seconds. Import a newer quote-only file.':quoteGuidance(row);
+ const values=[row.contract,row.bid===undefined?'Unknown':`${row.bid} / ${row.ask}`,Number.isFinite(row.age_seconds)?row.age_seconds.toFixed(1):'Unknown',row.premium_status==='WITHIN_LIMIT'?'Within $0.30':row.premium_status==='ABOVE_LIMIT'?'Above $0.30 · outside budget':'Unknown · quote check required',guidance,setup.label];
  for(const value of values){const td=document.createElement('td');td.textContent=value;td.setAttribute?.('data-label',labels[tr.children.length]);tr.append(td);}
  const details=document.createElement('details');details.className='quote-details';details.setAttribute?.('data-contract',row.contract);details.open=openQuoteDetails.has(row.contract);
  details.ontoggle=()=>{if(!details.isConnected)return;if(details.open)openQuoteDetails.add(row.contract);else openQuoteDetails.delete(row.contract);};
