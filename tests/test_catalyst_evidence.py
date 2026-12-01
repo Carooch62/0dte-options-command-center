@@ -14,7 +14,8 @@ def check(published,retrieved):
 class CatalystEvidenceTests(unittest.TestCase):
     def test_point_in_time_headline_is_still_not_directional_validation(self):
         e=check('2026-12-01T14:50:00Z','2026-12-01T15:01:00Z')
-        self.assertEqual(e['evidence'][0]['chronology'],'VALID')
+        self.assertEqual(e['evidence'][0]['chronology'],'PUBLISHED_BEFORE_BAR_RETRIEVED_BY_SCAN')
+        self.assertEqual(e['evidence'][0]['known_at_bar'],'UNVERIFIED')
         self.assertEqual(e['direction_status'],'UNVERIFIED')
         self.assertEqual(e['primary_event_status'],'UNVERIFIED')
         self.assertEqual(e['eligibility_effect'],'NONE')
@@ -28,5 +29,10 @@ class CatalystEvidenceTests(unittest.TestCase):
             ('2026-12-01T14:50:00Z','2026-12-01T14:49:00Z')]:
             with self.subTest(published=published,retrieved=retrieved):
                 self.assertEqual(check(published,retrieved)['evidence'][0]['chronology'],'UNVERIFIED')
+
+    def test_retrieval_before_bar_is_required_for_bar_knowledge(self):
+        e=check('2026-12-01T14:50:00Z','2026-12-01T14:55:00Z')
+        self.assertEqual(e['evidence'][0]['known_at_bar'],'VERIFIED')
+        self.assertEqual(e['direction_status'],'UNVERIFIED')
 
 if __name__=='__main__':unittest.main()

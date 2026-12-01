@@ -47,9 +47,12 @@ def catalyst_evidence(row,now):
         published=timestamp(item.get('published_at'))
         retrieved=timestamp(item.get('retrieved_at'))
         chronological=bool(bar and published and retrieved and published<=bar<=now and published<=retrieved<=now)
+        known_at_bar=bool(chronological and retrieved<=bar)
         candidates.append({'published_at':item.get('published_at'), 'retrieved_at':item.get('retrieved_at'),
                            'source':item.get('source'), 'url':item.get('url'),
-                           'headline_level':item['level'], 'chronology':'VALID' if chronological else 'UNVERIFIED'})
+                           'headline_level':item['level'],
+                           'chronology':'PUBLISHED_BEFORE_BAR_RETRIEVED_BY_SCAN' if chronological else 'UNVERIFIED',
+                           'known_at_bar':'VERIFIED' if known_at_bar else 'UNVERIFIED'})
     return {'mode':'SHADOW_RESEARCH_ONLY','ranking_effect':'NONE','eligibility_effect':'NONE',
             'direction_status':'UNVERIFIED','primary_event_status':'UNVERIFIED',
             'evidence':candidates[:6]}
