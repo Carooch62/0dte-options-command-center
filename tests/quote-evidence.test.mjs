@@ -63,6 +63,13 @@ test('next capture action prioritizes open deadlines, later contract clocks and 
  assert.match(captureAction(captureWindows(history,now+16*60000+1)),/finished: 0\/3 captured.*Export/);
  assert.equal(quoteEvidenceInput(snapshot,history).entries[0].decision_at,observation.received_at);
 });
+test('late import cannot backfill a closed followup window from its provider clock',()=>{
+ const entry=appendQuoteEvidence(snapshot,[observation],[],now)[0];
+ const target=now+5*60000,closed=now+6*60000;
+ const sample={...entry,observed_at:new Date(target+30000).toISOString(),received_at:new Date(closed+1000).toISOString()};
+ assert.equal(captureWindows([entry,sample],closed+2000)[0].state,'MISSING');
+ assert.equal(captureWindows([entry,{...sample,received_at:new Date(target+40000).toISOString()}],closed+2000)[0].state,'CAPTURED');
+});
 test('failed quote checks cannot supply an entry estimate',()=>{
  const bad={...observation,quote:{...observation.quote,bid_price:'.10'}};
  const history=appendQuoteEvidence(snapshot,[bad],[],now);

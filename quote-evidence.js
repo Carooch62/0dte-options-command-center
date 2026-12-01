@@ -85,7 +85,7 @@ export function scannerFromEvidencePacket(packet){
 export function captureWindows(history,now=Date.now()){
  return quoteEvidenceInput(null,history).entries.flatMap(entry=>VALIDATION_MINUTES.map(minutes=>{
   const target=Date.parse(entry.decision_at)+minutes*60000,closes=target+60000;
-  const samples=history.filter(q=>q.contract_id===entry.candidate_id&&Date.parse(q.observed_at)>=target&&Date.parse(q.observed_at)<=closes&&Date.parse(q.received_at)<=now);
+  const samples=history.filter(q=>q.contract_id===entry.candidate_id&&Date.parse(q.observed_at)>=target&&Date.parse(q.observed_at)<=closes&&Date.parse(q.received_at)>=target&&Date.parse(q.received_at)<=closes&&Date.parse(q.received_at)<=now);
   const captured=samples.some(q=>q.multiplier===100&&(!q.quote_check||q.quote_check==='QUOTE_CHECK_PASSED'));
   const state=captured?'CAPTURED':now>closes?'MISSING':now>=target?'OPEN':'UPCOMING';
   const received=history.filter(q=>q.contract_id===entry.candidate_id&&Date.parse(q.received_at)>=target&&Date.parse(q.received_at)<=Math.min(closes,now));

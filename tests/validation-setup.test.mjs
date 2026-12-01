@@ -49,7 +49,7 @@ test('capture explanations distinguish missing observations, old provider clocks
  assert.match(captureWindows([entry],Date.parse('2026-10-21T17:06:03Z'))[0].explanation,/No contract quote received/);
  assert.equal(quoteEvidenceInput(null,[entry,early,wide]).entries[0].decision_at,entry.received_at);
 });
-test('capture target and end remain inclusive and future receipts stay unobserved',()=>{
+test('capture target and end remain inclusive only for on-time receipts',()=>{
  const entry={contract_id:'T',observed_at:'2026-10-21T17:00:00Z',received_at:'2026-10-21T17:00:02Z',multiplier:100};
  for(const stamp of ['2026-10-21T17:05:02Z','2026-10-21T17:06:02Z']){
   const q={...entry,observed_at:stamp,received_at:stamp};
@@ -58,6 +58,6 @@ test('capture target and end remain inclusive and future receipts stay unobserve
   assert.notEqual(before.state,'CAPTURED');assert.match(before.explanation,/Waiting for this window|No contract quote received/);
  }
  const lateReceipt={...entry,observed_at:'2026-10-21T17:06:02Z',received_at:'2026-10-21T17:06:03Z'};
- assert.equal(captureWindows([entry,lateReceipt],Date.parse(lateReceipt.received_at))[0].state,'CAPTURED');
+ assert.equal(captureWindows([entry,lateReceipt],Date.parse(lateReceipt.received_at))[0].state,'MISSING');
 });
 

@@ -4,7 +4,7 @@ import {quoteOnlyResearchPack} from './quote-review-bridge.js';
 import {candidateQuotes} from './candidate-quotes.js?v=20261120-private-recovery';
 import {validateRobinhoodPack} from './robinhood-review.js';
 import {validateBatch} from './private-candidates.js';
-import {quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,captureWindows,captureAction} from './quote-evidence.js?v=20261102-quote-bridge';
+import {quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,captureWindows,captureAction} from './quote-evidence.js?v=20261201-on-time-window';
 import {SESSION_KEY,sessionPayload,restoreSession} from './quote-session.js?v=20261120-private-recovery';
 import {quoteRequestTiming} from './quote-timing.js';
 import {requestJSON,safeRequestAttempts} from './private-request.js?v=20261120-private-recovery';
