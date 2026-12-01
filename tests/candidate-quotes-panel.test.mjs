@@ -29,6 +29,8 @@ test('isolated test loads a bounded public batch and keeps private actions disab
  const h=await harness([Response.json(batch)],new Map(),false,()=>true,true);
  assert.equal(h.get('load-test-batch').hidden,false);
  for(const id of ['load-current','load-recovery','resolve','refresh','check-connection','capture-refresh'])assert.equal(h.get(id).disabled,true,id);
+ for(const id of ['load-current','resolve','refresh','capture-refresh'])assert.equal(h.get(id).hidden,true,id);
+ assert.match(h.get('batch-intro').textContent,/public contract identities only/);
  await h.get('load-test-batch').onclick();
  assert.equal(h.calls.length,1);assert.equal(h.calls[0][0],'/data/candidate-quote-batch.json');
  assert.match(h.get('batch-identity').textContent,/test-1/);

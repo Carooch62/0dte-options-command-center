@@ -13,14 +13,14 @@
 <a href="https://0dte-options-command-center.h69htk56cq.workers.dev/candidate-quotes" aria-current="page">Quotes</a>
 <a href="https://0dte-options-command-center.h69htk56cq.workers.dev/brokerage.html">Connections</a>
 </nav>
-<div class="eyebrow">PRIVATE · ROBINHOOD QUOTES</div>
+<div class="eyebrow" id="quote-page-eyebrow">PRIVATE · ROBINHOOD QUOTES</div>
 <h1>Private candidate quote check</h1>
 <aside class="capture-action" aria-label="Next action">
 <strong id="capture-action" aria-live="off">Match contracts and fetch a passing quote to start capture windows.</strong>
 <button class="primary" id="capture-refresh" aria-describedby="workflow-help" disabled>Load current $0.30 batch</button>
 <p id="workflow-help" class="control-help">Load a batch to begin.</p>
 <p id="workflow-stage" class="muted">Load → Match &amp; fetch → Refresh same batch → Export</p>
-<small>During capture, tap manually, then check for CAPTURED. Keep this tab awake; provider timestamps must fit the window. No automatic quote polling.</small>
+<small id="capture-instructions">During capture, tap manually, then check for CAPTURED. Keep this tab awake; provider timestamps must fit the window. No automatic quote polling.</small>
 </aside>
 <section class="batch-card" aria-label="Captured batch"><h2>Captured batch</h2><p id="batch-identity">No batch loaded.</p><p id="batch-counts"></p><small>Quote refreshes preserve these contracts. New scanner results are not checked automatically. Export before replacing the batch.</small></section>
 <p>
@@ -36,7 +36,7 @@
 </section>
 <section>
 <h2>1 · Load a research batch</h2>
-<p>Load up to 20 scanner contracts with research asks of $0.30 or less that pass the scanner’s quote, volume, strike-distance and spread screens. Missing public delta is checked using a private quote; no contract passes final eligibility without a verified delta. At most two contracts per ticker. Then resolve their exact Robinhood metadata and refresh their live quotes. Review the scan age before using this batch.</p>
+<p id="batch-intro">Load up to 20 scanner contracts with research asks of $0.30 or less that pass the scanner’s quote, volume, strike-distance and spread screens. Missing public delta is checked using a private quote; no contract passes final eligibility without a verified delta. At most two contracts per ticker. Then resolve their exact Robinhood metadata and refresh their live quotes. Review the scan age before using this batch.</p>
 <div class="quote-controls">
 <button id="load-test-batch" hidden>Load isolated test research batch</button>
 <button id="load-current">Load current $0.30 scanner batch</button>
@@ -50,7 +50,7 @@
 <p id="test-import-help" hidden>Isolated test mode: load the test research batch above, then import a quote-only Robinhood research JSON below. Imports stay in this browser tab. Private connection, matching, and refresh controls are unavailable on the test Worker. Imported quotes retain their original timestamps and cannot be treated as current after they age out.</p>
 </section>
 <section>
-<h2>2 · Match and fetch quotes</h2>
+<h2 id="quote-step-heading">2 · Match and fetch quotes</h2>
 <button id="resolve" aria-describedby="resolve-help" disabled>Match contracts and fetch live quotes</button>
 <p id="resolve-help" class="control-help">Load a batch first.</p>
 <p id="validation-clock" aria-live="off">Validation clock starts after the first passing fetched quote.</p>

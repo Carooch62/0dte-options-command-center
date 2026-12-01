@@ -79,6 +79,13 @@ test('private handoff carries bounded same-scan setup context',()=>{
  const p=projectCandidates({scan_id:'scan-1',generated_at:'2026-10-14T14:00:00Z',candidates:[{ticker:'SPY',direction:'DOWN',execution_state:'TRIGGERED',setup_qualified:true,qualification_checks:{catalyst_confirmed:true},qualification_reasons:[],bar_end:'2026-10-14T13:55:00Z',options:[{...c,ask:.2,...research}]}]});
  assert.deepEqual(p.candidates[0].options[0].setup_context,{scan_id:'scan-1',bar_end:'2026-10-14T13:55:00Z',execution_state:'TRIGGERED',setup_qualified:true,qualification_checks:{current_session_data:false,direction_confirmed:false,momentum_confirmed:false,acceleration_confirmed:false,catalyst_confirmed:true},qualification_reasons:[],direction:'DOWN',side:'put',dte:2,near_atm:true,volume:20});
 });
+test('isolated batch provenance is explicit while production remains the default',()=>{
+ const snapshot={generated_at:'2026-10-14T14:00:00Z',candidates:[]};
+ assert.equal(projectCandidates(snapshot).environment,'production');
+ const isolated=projectCandidates(snapshot,{environment:'isolated_test',source:'test/post-20261119 / market-dashboard.json'});
+ assert.equal(isolated.environment,'isolated_test');
+ assert.match(isolated.source,/test\/post-20261119/);
+});
 
 test('confirmed setups receive bounded private slots ahead of unconfirmed rows',()=>{
  const rows=Array.from({length:21},(_,n)=>({ticker:'T'+n,setup_qualified:n===20,execution_state:n===20?'TRIGGERED':'PASS',options:[{ticker:'T'+n,expiry:'2026-10-16',strike:10,side:'call',ask:.2,quote_valid:true,near_atm:true,delta_ok:true,usable_spread:true,volume:20,dte:2}]}));

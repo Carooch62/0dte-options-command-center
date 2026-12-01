@@ -12,7 +12,9 @@ const $=id=>document.getElementById(id);
 const previewMode=typeof location!=='undefined'&&location.hostname==='0dte-options-command-center-test.h69htk56cq.workers.dev';
 function previewControls(){
  if(!previewMode)return;
- for(const id of ['load-current','load-validation','load-recovery','load-scanner','resolve','refresh','capture-refresh','check-connection','retry-request'])$(id).disabled=true;
+ for(const id of ['load-current','load-validation','load-recovery','load-scanner','resolve','refresh','capture-refresh','check-connection','retry-request']){$(id).disabled=true;$(id).hidden=true;}
+ $('resolve-help').textContent='Import a quote-only file below to compare exact metadata and original provider times.';
+ $('refresh-help').textContent='The isolated test page cannot fetch broker quotes. Import a new quote-only file for each observation.';
 }
 const failure=e=>e.message;
 let attempts=[],retryPath=null,authorizationChecked=false;
@@ -107,7 +109,7 @@ function render(){
  const labels=['Contract','Bid / ask','Age (seconds)','$0.30 live ask','Quote check','Setup eligibility'];
  const source=scanner.candidates.flatMap(c=>c.options||[]).find(o=>(o.contract_id||`${o.ticker} ${o.strike} ${o.side} ${o.expiry}`)===row.contract);
  const setup=privateSetupCheck(scanner,source?.setup_context,row);
- const values=[row.contract,row.bid===undefined?'Unknown':`${row.bid} / ${row.ask}`,Number.isFinite(row.age_seconds)?row.age_seconds.toFixed(1):'Unknown',row.premium_status==='WITHIN_LIMIT'?'Within $0.30':row.premium_status==='ABOVE_LIMIT'?'Above $0.30 · outside budget':'Unknown · quote check required',quoteGuidance(row),setup.label];
+ const values=[row.contract,row.bid===undefined?'Unknown':`${row.bid} / ${row.ask}`,Number.isFinite(row.age_seconds)?row.age_seconds.toFixed(1):'Unknown',row.premium_status==='WITHIN_LIMIT'?'Within $0.30':row.premium_status==='ABOVE_LIMIT'?'Above $0.30 · outside budget':'Unknown · quote check required',previewMode&&row.reasons.includes('NO_CONTRACT_MATCH')?'No imported quote matches this exact contract.':quoteGuidance(row),setup.label];
  for(const value of values){const td=document.createElement('td');td.textContent=value;td.setAttribute?.('data-label',labels[tr.children.length]);tr.append(td);}
  const details=document.createElement('details');details.className='quote-details';details.setAttribute?.('data-contract',row.contract);details.open=openQuoteDetails.has(row.contract);
  details.ontoggle=()=>{if(!details.isConnected)return;if(details.open)openQuoteDetails.add(row.contract);else openQuoteDetails.delete(row.contract);};
@@ -123,7 +125,7 @@ function render(){
  previewControls();
  return rows;
 }
-if(previewMode){$('load-test-batch').hidden=false;$('test-import-help').hidden=false;$('private-connection-section').hidden=true;$('private-sign-in-footer').hidden=true;$('connection-state').textContent='Isolated test: private brokerage routes are intentionally disabled. Import a quote-only file for local review.';$('status').textContent='Load the isolated test batch, then import a quote-only research file if available.';}
+if(previewMode){$('load-test-batch').hidden=false;$('test-import-help').hidden=false;$('private-connection-section').hidden=true;$('private-sign-in-footer').hidden=true;$('capture-instructions').hidden=true;$('quote-page-eyebrow').textContent='ISOLATED TEST · LOCAL QUOTE REVIEW';$('capture-action').textContent='Review isolated research and imported quote evidence.';$('batch-intro').textContent='Load the latest bounded test-branch research batch. It contains public contract identities only. Import a separate quote-only file to compare exact broker metadata and original timestamps; stale observations cannot confirm an entry.';$('quote-step-heading').textContent='2 · Import quote evidence';$('connection-state').textContent='Isolated test: private brokerage routes are intentionally disabled. Import a quote-only file for local review.';$('status').textContent='Load the isolated test batch, then import a quote-only research file if available.';}
 $('load-test-batch').onclick=async()=>{
  if(!previewMode||busy||!mayReplace())return;
  busy=true;render();
