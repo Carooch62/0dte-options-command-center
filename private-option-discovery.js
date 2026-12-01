@@ -42,10 +42,10 @@ export async function discoverOptionWatch(stock,call,now=Date.now(),maxPages=12)
  const unique=[...new Map(instruments.map(x=>[x.id,x])).values()];
  const outOfMoney=x=>side==='call'?x.strike>stock.price:x.strike<stock.price;
  unique.sort((a,b)=>Number(outOfMoney(b))-Number(outOfMoney(a))||Math.abs(a.strike-stock.price)-Math.abs(b.strike-stock.price)||a.strike-b.strike);
- // Cover the affordable side first; a symmetric nearest-strike sample misses cheap OTM contracts.
- // Full expiration metadata is checked, while quote coverage remains bounded to 20 contracts.
- const cohort=unique.slice(0,20);
- if(!cohort.length)return {status:'NO_NEAR_ATM_CONTRACTS',expiry,checked:0,near_atm:0};
+ // A sampled book cannot establish the best contract among all near-ATM strikes.
+ if(!unique.length)return {status:'NO_NEAR_ATM_CONTRACTS',expiry,checked:0,near_atm:0};
+ if(unique.length>20)return {status:'COVERAGE_UNVERIFIED',reason:'Near-ATM quote coverage exceeds the bounded 20-contract review',expiry,checked:0,near_atm:unique.length};
+ const cohort=unique;
  const response=await call('get_option_quotes',{instrument_ids:cohort.map(x=>x.id)});
  const rows=response?.results;
  if(!Array.isArray(rows)||!rows.length||rows.length>20)return {status:'QUOTE_UNVERIFIED',expiry,checked:cohort.length};

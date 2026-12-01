@@ -326,7 +326,7 @@ export async function handleRobinhood(request,env){
    stage='provider_discovery';const result=await discoverOptionWatch(stock,call);
    if(!discoveryStock(snapshot,ticker)||result.status==='VERIFIED_WATCH'&&Date.now()-Date.parse(result.best?.quote_updated_at)>60000)
     return reply({ok:true,status:'STOCK_SETUP_UNVERIFIED',ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,reason:'Stock setup or quote expired during verification'});
-   return reply({ok:true,ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,stock_state:stock.execution_state,...result,limitation:'Best among at most 20 contracts within 3% of the scan price, prioritizing directional out-of-the-money strikes in the nearest available expiration within seven calendar days. WATCH is research, not an entry trigger. Greeks have no separate calculation clock; confirm in Robinhood before trading.'});
+   return reply({ok:true,ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,stock_state:stock.execution_state,...result,limitation:'Best only when every near-ATM contract within 3% of the scan price in the nearest available expiration within seven calendar days has a verified quote and there are at most 20. More than 20 returns coverage unverified. WATCH is research, not an entry trigger. Greeks have no separate calculation clock; confirm in Robinhood before trading.'});
   }catch{return reply({ok:false,status:'DISCOVERY_UNAVAILABLE',reason:`${stage} failed; no option verified`},503);}
  }
  if(path==='/private/plaid/robinhood/resolve'){
