@@ -627,9 +627,9 @@ private quote details, scores, thresholds, eligibility or alerts are changed.
 
 ### December 1 closing review follow-up — evidence-only review
 
-The completed regular-session review found no confirmed fill to assess against
-a pre-entry stock setup, and no basis for a production algorithm change.
-Private account details are intentionally omitted. On main, the last published
+The completed regular-session review did not establish public point-in-time
+setup/outcome evidence supporting a production algorithm change. Private
+account activity is intentionally omitted. On main, the last published
 validated scan was generated at 20:57:28Z and remained DEGRADED: 205/209 stock
 rows, four SUCCESS of 76 attempted option chains and 72 EMPTY_UNVERIFIED.
 The 78 December 1 public scan receipts do not report a same-day verified-delta
