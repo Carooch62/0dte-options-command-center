@@ -39,6 +39,24 @@ test('isolated test loads a bounded public batch and keeps private actions disab
  await h.load('research',{format:'robinhood-research-v1',retrieved_at:new Date().toISOString(),accounts:[{account_key:'private',orders:[]}],bars:[],observations:[]});
  assert.match(h.get('status').textContent,/Test mode accepts quote-only files/);
 });
+test('isolated quote import records original provider clocks for followups without private requests',async()=>{
+ const id='bbdbf613-f3e0-4f68-9cc7-fc090ca84e24';
+ const now=new Date().toISOString(),expiry='2099-01-01';
+ const batch={format:'candidate-identities-v1',selection_policy:'private-delta-handoff-v2',generated_at:now,scan_id:'test-quote',market_session:'OPEN',max_per_ticker:2,candidates:[{ticker:'SPY',options:[{contract_id:'SPY:2099-01-01:call:778',strike:778,side:'call',expiry,scanner_ask:.2,setup_context:{scan_id:'test-quote',bar_end:now,execution_state:'PASS',setup_qualified:false,qualification_checks:{},qualification_reasons:[]}}]}],included_contracts:1,total_contracts:1,qualifying_contracts:1,omitted_contracts:0};
+ const h=await harness([Response.json(batch)],new Map(),false,()=>true,true);
+ await h.get('load-test-batch').onclick();
+ const pack={format:'robinhood-research-v1',coverage_mode:'observations_only',retrieved_at:now,accounts:[],bars:[],observations:[{instrument:{id,chain_symbol:'SPY',strike_price:'778',type:'call',expiration_date:expiry,trade_value_multiplier:'100',state:'active',tradability:'tradable',sellout_datetime:'2099-01-01T20:00:00Z'},quote:{instrument_id:id,bid_price:'.19',ask_price:'.20',updated_at:now,delta:'.40',theta:'-.01'},received_at:now}]};
+ await h.load('research',pack);
+ assert.match(h.get('batch-counts').textContent,/1 exact metadata matches/);
+ const saved=JSON.parse(h.storage.get(SESSION_KEY));
+ assert.equal(saved.history.length,1);
+ assert.equal(saved.history[0].observed_at,now);
+ assert.equal(saved.scanner.candidates[0].options[0].setup_context.setup_qualified,false);
+ assert.equal(restoreSession(h.storage.get(SESSION_KEY)).scanner.candidates[0].options[0].setup_context.scan_id,'test-quote');
+ assert.equal(h.calls.length,1);
+ await h.load('research',pack);
+ assert.equal(JSON.parse(h.storage.get(SESSION_KEY)).history.length,1);
+});
 test('primary workflow advances from loading to matching without background requests',async()=>{
  const h=await harness([Response.json({snapshot:{generated_at:new Date().toISOString(),scan_id:'fixed-test',candidates:[{ticker:'TEST',options:[{strike:100,side:'call',expiry:'2099-01-01'}]}],included_contracts:1,qualifying_contracts:3,omitted_contracts:2}})],new Map(),false);
  assert.match(h.get('capture-refresh').textContent,/Load current/);
