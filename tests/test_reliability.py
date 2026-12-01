@@ -160,6 +160,9 @@ class ReliabilityTests(unittest.TestCase):
             (stage/'data/later-expiry-shadow.json').write_text(json.dumps({
                 'mode':'SHADOW_RESEARCH_ONLY','ranking_effect':'NONE','eligibility_effect':'NONE',
                 'scoring_effect':'NONE','alert_effect':'NONE','candidates':[]}))
+            (stage/'data/pattern-validation.json').write_text(json.dumps({
+                'format':'pattern-validation-v1','mode':'SHADOW_RESEARCH_ONLY',
+                'ranking_effect':'NONE','eligibility_effect':'NONE','alert_effect':'NONE'}))
             for chain_status,expected in [('EMPTY_UNVERIFIED','DEGRADED'),('SOURCE_FAILURE','DEGRADED'),('NO_EXPIRATION_TODAY','SUCCESS'),('SUCCESS','SUCCESS')]:
                 with self.subTest(chain_status=chain_status):
                     raw={'market_session':'OPEN','session_open_at':'2026-11-23T14:30:00Z','session_close_at':'2026-11-23T21:00:00Z','generated_at':'2026-11-23T15:06:00Z','universe_size':1,'scan_id':'health-qc','candidates':[{'chain_attempted':True}],
