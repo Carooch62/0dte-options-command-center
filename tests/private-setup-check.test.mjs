@@ -6,12 +6,13 @@ const batch={scan_id:'s',generated_at:'2026-11-24T17:58:00Z',market_session:'OPE
 const context={scan_id:'s',bar_end:'2026-11-24T17:57:00Z',execution_state:'TRIGGERED',setup_qualified:true,qualification_checks:{current_session_data:true,direction_confirmed:true,catalyst_confirmed:true,momentum_confirmed:false,acceleration_confirmed:true},qualification_reasons:[],direction:'UP',side:'call',dte:0,near_atm:true,volume:80};
 const quote={status:'QUOTE_CHECK_PASSED',premium_status:'WITHIN_LIMIT',delta_check:'PREFERRED_RANGE',age_seconds:2,bid:.19,ask:.20};
 test('same scan core status requires all fresh and verified evidence',()=>{
- assert.match(privateSetupCheck(batch,context,quote,now).label,/Core setup/);
+ assert.match(privateSetupCheck(batch,context,quote,now).label,/Headline relevance/);
+ assert.equal(privateSetupCheck(batch,context,quote,now).research_quote_pass,true);
  assert.equal(privateSetupCheck(batch,{...context,execution_state:'WATCH'},quote,now).label,'Qualified watch · stock trigger pending');
  assert.match(privateSetupCheck(batch,{...context,execution_state:'SECOND-WAVE'},quote,now).label,/Qualified watch/);
- for(const changed of [{scan_id:'other'},{setup_qualified:false},{volume:1},{side:'put'}])assert.doesNotMatch(privateSetupCheck(batch,{...context,...changed},quote,now).label,/Core setup/);
- assert.doesNotMatch(privateSetupCheck(batch,context,{...quote,delta_check:'OUTSIDE_PREFERRED_RANGE'},now).label,/Core setup/);
- assert.doesNotMatch(privateSetupCheck(batch,context,quote,now+9*60000).label,/Core setup/);
- for(const changed of [{dte:15},{dte:undefined}])assert.doesNotMatch(privateSetupCheck(batch,{...context,...changed},quote,now).label,/Core setup/);
- for(const changed of [{bid:.13},{bid:.16,ask:.20},{bid:undefined},{ask:.31},{bid:.08,ask:.09}])assert.doesNotMatch(privateSetupCheck(batch,context,{...quote,...changed},now).label,/Core setup/);
+ for(const changed of [{scan_id:'other'},{setup_qualified:false},{volume:1},{side:'put'}])assert.doesNotMatch(privateSetupCheck(batch,{...context,...changed},quote,now).label,/Headline relevance/);
+ assert.doesNotMatch(privateSetupCheck(batch,context,{...quote,delta_check:'OUTSIDE_PREFERRED_RANGE'},now).label,/Headline relevance/);
+ assert.doesNotMatch(privateSetupCheck(batch,context,quote,now+9*60000).label,/Headline relevance/);
+ for(const changed of [{dte:15},{dte:undefined}])assert.doesNotMatch(privateSetupCheck(batch,{...context,...changed},quote,now).label,/Headline relevance/);
+ for(const changed of [{bid:.13},{bid:.16,ask:.20},{bid:undefined},{ask:.31},{bid:.08,ask:.09}])assert.doesNotMatch(privateSetupCheck(batch,context,{...quote,...changed},now).label,/Headline relevance/);
 });

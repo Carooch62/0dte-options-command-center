@@ -22,7 +22,7 @@ export function signalChecklist(row,data,min=.1,max=.3,now=Date.now()) {
  const quoteTime=quoteTimes.includes(true)?true:quoteTimes.includes(null)||!quoteTimes.length?null:false;
  const items=[
   ['Freshness',status?.state==='DATA UNAVAILABLE'?null:status===null,status?.detail||'Recent session bars; options remain delayed research.'],
-  ['Catalyst',q.catalyst_confirmed,row.catalyst_type||'Company-specific event evidence unavailable.'],
+  ['Ticker headline relevance',q.catalyst_confirmed,`${row.catalyst_type||'Company-specific event evidence unavailable.'} Directional catalyst impact is unverified; this is not a trade confirmation.`],
   ['Trend alignment',trendKnown?trend.alignment==='ALIGNED':null,trendKnown?trend.alignment:'Daily trend context unavailable or incomplete.'],
   ['Pattern · shadow',patternKnown?patternKeys.every(k=>p[k]===true):null,patternKnown?`${patternKeys.map(k=>k.replaceAll('_',' ')+': '+verdict(p[k])).join('; ')}. Range ratio ${p.range_ratio}; volume ratio ${p.volume_ratio}; distance ${p.distance_pct}%`:'Needs 12 valid completed five-minute bars and a direction.'],
   ['Volume confirmation',typeof q.momentum_confirmed==='boolean'&&typeof q.acceleration_confirmed==='boolean'?q.momentum_confirmed||q.acceleration_confirmed:null,`Local burst ${finite(row.volume_ratio)??'unknown'}×; acceleration ${finite(row.volume_acceleration)??'unknown'}×. Not historical same-time RVOL.`],

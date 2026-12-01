@@ -5,7 +5,8 @@ const now=Date.parse('2026-10-08T15:01:00Z');
 const data={generated_at:'2026-10-08T15:00:00Z',market_session:'OPEN',session_open_at:'2026-10-08T13:30:00Z',session_close_at:'2026-10-08T20:00:00Z'};
 test('missing signal evidence is unknown, not pass',()=>{
  const c=signalChecklist({bar_end:data.generated_at},data,.1,.3,now);
- assert.equal(c.find(x=>x.label==='Catalyst').state,'UNKNOWN');
+ assert.equal(c.find(x=>x.label==='Ticker headline relevance').state,'UNKNOWN');
+ assert.match(c.find(x=>x.label==='Ticker headline relevance').detail,/Directional catalyst impact is unverified/);
  assert.equal(c.find(x=>x.label==='Contract filters').state,'UNKNOWN');
  assert.equal(c.find(x=>x.label==='Pattern · shadow').state,'UNKNOWN');
 });

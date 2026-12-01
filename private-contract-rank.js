@@ -5,7 +5,7 @@ export function bestVerifiedContract(batch, rows, now=Date.now()) {
   if (!batch || !Array.isArray(rows)) return null;
   const contexts = new Map(batch.candidates?.flatMap(c => (c.options || []).map(o => [o.contract_id || `${c.ticker} ${o.strike} ${o.side} ${o.expiry}`, o.setup_context])) || []);
   const passing = rows.filter(row =>
-    privateSetupCheck(batch, contexts.get(row.contract), row, now).label === 'Core setup and quote pass · review remaining filters'
+    privateSetupCheck(batch, contexts.get(row.contract), row, now).research_quote_pass === true
     && Number.isFinite(row.ask) && row.ask >= .10 && row.ask <= .30
     && Number.isFinite(row.spread_pct) && Number.isFinite(row.delta));
   passing.sort((a,b) =>

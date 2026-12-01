@@ -15,5 +15,5 @@ export function privateSetupCheck(batch,context,quote,now=Date.now()){
  if(quote.status!=='QUOTE_CHECK_PASSED'||quote.premium_status!=='WITHIN_LIMIT'||quote.delta_check!=='PREFERRED_RANGE'||!Number.isFinite(quote.age_seconds)||quote.age_seconds<0||quote.age_seconds>60)return {label:'Private quote, price or delta not confirmed'};
  const bid=quote.bid,ask=quote.ask;
  if(!Number.isFinite(bid)||!Number.isFinite(ask)||bid<=0||ask<bid||ask<.10||ask>.30||ask-bid>.05+1e-9||100*(ask-bid)/((ask+bid)/2)>20+1e-9)return {label:'Ask outside $0.10–$0.30, preferred spread exceeds $0.05 or 20%, or two-sided quote fails'};
- return {label:'Core setup and quote pass · review remaining filters'};
+ return {label:'Headline relevance + quote pass · catalyst direction/pattern unverified',research_quote_pass:true};
 }
