@@ -43,6 +43,7 @@ const assets = [
   "server-evidence-link.js",
   "candidate-quotes.html",
   "candidate-quotes.js",
+  "private-candidates.js",
   "candidate-quotes-panel.js",
   "private-setup-check.js",
   "private-contract-rank.js",

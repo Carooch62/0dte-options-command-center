@@ -3,11 +3,17 @@ import {bestVerifiedContract} from './private-contract-rank.js';
 import {quoteOnlyResearchPack} from './quote-review-bridge.js';
 import {candidateQuotes} from './candidate-quotes.js?v=20261120-private-recovery';
 import {validateRobinhoodPack} from './robinhood-review.js';
+import {validateBatch} from './private-candidates.js';
 import {quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,captureWindows,captureAction} from './quote-evidence.js?v=20261102-quote-bridge';
 import {SESSION_KEY,sessionPayload,restoreSession} from './quote-session.js?v=20261120-private-recovery';
 import {quoteRequestTiming} from './quote-timing.js';
 import {requestJSON,safeRequestAttempts} from './private-request.js?v=20261120-private-recovery';
 const $=id=>document.getElementById(id);
+const previewMode=typeof location!=='undefined'&&location.hostname==='0dte-options-command-center-test.h69htk56cq.workers.dev';
+function previewControls(){
+ if(!previewMode)return;
+ for(const id of ['load-current','load-validation','load-recovery','load-scanner','resolve','refresh','capture-refresh','check-connection','retry-request'])$(id).disabled=true;
+}
 const failure=e=>e.message;
 let attempts=[],retryPath=null,authorizationChecked=false;
 async function readPrivate(path,body){
@@ -36,6 +42,14 @@ function mayReplace(){return !evidenceHistory.length||confirm('Replace this batc
 try{const raw=sessionStorage.getItem(SESSION_KEY);if(raw){const d=restoreSession(raw);scanner=d.scanner;observations=d.observations;evidenceHistory=d.history;scannerSource=d.source;attempts=d.requests;recoveryMessage='Restored this tab’s session with original timestamps. Refresh quotes before relying on prices.';$('status').textContent=recoveryMessage;}}
 catch{recoveryMessage='No usable saved session. Load a batch; expired or damaged recovery is not used.';try{sessionStorage.removeItem(SESSION_KEY);}catch{}}
 function renderWorkflow(rows=[]){
+ if(previewMode){
+  $('capture-refresh').disabled=true;
+  $('workflow-help').textContent='Test mode: load isolated research, import a quote file, and inspect original timestamps. Live broker matching and refresh are unavailable here.';
+  $('workflow-stage').textContent='Test research → Local quote import → Review';
+  $('batch-identity').textContent=scanner?`${scannerSource} · Batch ${scanner.scan_id||'unknown'} · Generated ${scanner.generated_at||'unknown'}`:'No batch loaded.';
+  $('batch-counts').textContent=scanner?`${rows.length} research contracts · ${rows.filter(r=>r.instrument_id).length} exact metadata matches in imported observations · ${rows.filter(r=>r.status==='QUOTE_CHECK_PASSED').length} current quote checks passing.`:'Load the isolated test batch to see its coverage.';
+  return;
+ }
  const hasContracts=!!scanner?.candidates?.some(c=>(c.options||[]).length||Object.values(c.expiry_groups||{}).some(g=>g?.options?.length));
  const matched=rows.filter(r=>r.instrument_id).length,button=$('capture-refresh');
  const windows=captureWindows(evidenceHistory),finished=windows.length>0&&windows.every(w=>w.state==='CAPTURED'||w.state==='MISSING');
@@ -51,6 +65,7 @@ function renderWorkflow(rows=[]){
 
 
 function render(){
+ $('load-test-batch').disabled=busy;
  $('session-info').textContent=recoveryMessage;$('clear-session').disabled=busy||!scanner&&!attempts.length;
  $('check-connection').disabled=busy;$('retry-request').disabled=busy||!retryPath;
  $('retry-request').textContent=retryPath?`Retry ${['candidates','recovery-candidates'].includes(retryPath.split('?')[0])?'batch load':retryPath==='quotes'?'quote refresh':retryPath==='resolve'?'contract matching':'connection check'}`:'Retry last failed request';
@@ -81,7 +96,7 @@ function render(){
  if(scanner?.recovery_mode==='MISSING_DELTA_RESEARCH')$('snapshot-info').textContent=`${scannerSource} · Generated: ${scanner.generated_at} · ${scanner.included_contracts} included / ${scanner.research_seed_contracts} research candidates · ${scanner.omitted_contracts} omitted. Missing delta is deferred to private review; no contract or setup eligibility is approved. Snapshot freshness is separate from quote freshness.`;
  // Read the live disclosure state before rebuilding; toggle events may be queued behind an age tick.
  for(const detail of $('rows').querySelectorAll?.('details[data-contract]')||[]){const key=detail.getAttribute('data-contract');if(detail.open)openQuoteDetails.add(key);else openQuoteDetails.delete(key);}
- $('rows').replaceChildren();if(!scanner){$('refresh').disabled=true;$('quote-summary').textContent='No quotes checked.';renderWorkflow([]);return [];}
+ $('rows').replaceChildren();if(!scanner){$('refresh').disabled=true;$('quote-summary').textContent='No quotes checked.';renderWorkflow([]);previewControls();return [];}
  const rows=candidateQuotes(scanner,observations);
  const within=rows.filter(r=>r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='WITHIN_LIMIT').length,above=rows.filter(r=>r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='ABOVE_LIMIT').length;
  const best=bestVerifiedContract(scanner,rows);
@@ -105,9 +120,21 @@ function render(){
  $('refresh').disabled=busy||!matched;$('capture-refresh').disabled=busy||!matched;
  if(!busy&&matched)$('refresh-help').textContent='Ready to refresh manually. Use the validation clock for 5 / 10 / 15-minute captures; there is no automatic polling.';
  renderWorkflow(rows);
+ previewControls();
  return rows;
 }
-for(const id of ['scanner','research'])$(id).onchange=async e=>{if(busy||id==='scanner'&&!mayReplace())return;try{const f=e.target.files[0];if(!f)return;if(f.size>10000000)throw Error('Maximum file size is 10 MB');const data=JSON.parse(await f.text());if(id==='scanner'){if(!Array.isArray(data.candidates))throw Error('Expected scanner candidates');candidateQuotes(data,[]);scanner=data;observations=[];evidenceHistory=[];scannerSource='Imported file; environment unverified';}else observations=validateRobinhoodPack(data).observations;render();persist();$('status').textContent='Snapshot checks updated. No scanner rankings changed.';}catch(e){render();persist();$('status').textContent=e.message;}};
+if(previewMode){$('load-test-batch').hidden=false;$('test-import-help').hidden=false;$('private-connection-section').hidden=true;$('private-sign-in-footer').hidden=true;$('connection-state').textContent='Isolated test: private brokerage routes are intentionally disabled. Import a quote-only file for local review.';$('status').textContent='Load the isolated test batch, then import a quote-only research file if available.';}
+$('load-test-batch').onclick=async()=>{
+ if(!previewMode||busy||!mayReplace())return;
+ busy=true;render();
+ try{
+  const batch=validateBatch(await requestJSON('/data/candidate-quote-batch.json'));
+  scanner=batch;observations=[];evidenceHistory=[];scannerSource='ISOLATED TEST · public research identities';
+  $('status').textContent=`Loaded ${batch.included_contracts} test research contracts. Import a separate quote-only file to review exact broker evidence; live quote retrieval is disabled here.`;
+ }catch(e){$('status').textContent='Test research batch unavailable: '+failure(e);}
+ finally{busy=false;persist();render();}
+};
+for(const id of ['scanner','research'])$(id).onchange=async e=>{if(busy||id==='scanner'&&!mayReplace())return;try{const f=e.target.files[0];if(!f)return;if(f.size>10000000)throw Error('Maximum file size is 10 MB');const data=JSON.parse(await f.text());if(id==='scanner'){if(!Array.isArray(data.candidates))throw Error('Expected scanner candidates');candidateQuotes(data,[]);scanner=data;observations=[];evidenceHistory=[];scannerSource='Imported file; environment unverified';}else {const pack=validateRobinhoodPack(data);if(previewMode&&(pack.coverage_mode!=='observations_only'||pack.accounts.length||pack.bars.length))throw Error('Test mode accepts quote-only files without accounts, trades or bars');observations=pack.observations;}render();persist();$('status').textContent='Snapshot checks updated. No scanner rankings changed.';}catch(e){render();persist();$('status').textContent=e.message;}};
 $('load-scanner').onclick=async()=>{
  if(busy||!mayReplace())return;busy=true;render();
  try{

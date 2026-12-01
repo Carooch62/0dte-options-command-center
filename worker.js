@@ -204,7 +204,8 @@ export default {
         return response({ok:true,status:'ACCEPTED',request_id:id},202,request);
       }
       // Data commits do not require redeploying the Worker asset bundle.
-      if(/^\/data\/(market-dashboard|market|scan-health|scan-history|scan-receipts|feedback|option-observations)\.json$/.test(url.pathname)) {
+      if(/^\/data\/(market-dashboard|market|scan-health|scan-history|scan-receipts|feedback|option-observations)\.json$/.test(url.pathname)
+          || env.APP_ENV==='preview' && url.pathname==='/data/candidate-quote-batch.json') {
         const r=await fetch(`https://raw.githubusercontent.com/${REPO}/${PUBLIC_DATA_REF}${url.pathname}?v=${Date.now()}`,{cf:{cacheTtl:0},signal:AbortSignal.timeout(15000)});
         return new Response(r.body,{status:r.status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
       }
