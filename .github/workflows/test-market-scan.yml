@@ -1,4 +1,5 @@
 name: Isolated test market scan
+# Manual freshness check: 2026-12-01 11:08 ET
 on:
   push:
     branches: [main]
