@@ -12,11 +12,13 @@ test('finds a verified next-day call when public same-day coverage is empty',asy
  const result=await discoverOptionWatch(stock,provider,now);
  assert.equal(result.status,'VERIFIED_WATCH');assert.equal(result.expiry,'2026-11-25');assert.equal(result.best.contract_id,id);assert.equal(result.complete_chain,true);
 });
-test('allows a positive ask below ten cents when all quote gates pass',async()=>{
- const cheap={...quote,bid_price:'.07',ask_price:'.08'};
- const result=await discoverOptionWatch(stock,async name=>name==='get_option_quotes'?{results:[{quote:cheap}]}:provider(name),now);
- assert.equal(result.status,'VERIFIED_WATCH');
- assert.equal(result.best.ask,.08);
+test('requires a live ask within the requested ten-to-thirty-cent purchase band',async()=>{
+ for(const [ask,bid,status] of [['.09','.08','NO_QUALIFYING_QUOTE'],['.10','.09','VERIFIED_WATCH'],['.30','.29','VERIFIED_WATCH'],['.31','.30','NO_QUALIFYING_QUOTE']]){
+  const priced={...quote,bid_price:bid,ask_price:ask};
+  const result=await discoverOptionWatch(stock,async name=>name==='get_option_quotes'?{results:[{quote:priced}]}:provider(name),now);
+  assert.equal(result.status,status,`ask ${ask}`);
+  assert.equal(result.best?.ask??null,status==='VERIFIED_WATCH'?Number(ask):null);
+ }
 });
 test('fails closed on stale setup, incomplete pagination or missing quotes',async()=>{
  assert.equal(discoveryStock(snapshot,ticker,now+9*60000),null);
