@@ -1,4 +1,4 @@
-import {privateSetupCheck} from './private-setup-check.js';
+import {privateSetupCheck,qualificationNextAction} from './private-setup-check.js?v=20261202-qualification-funnel';
 import {bestVerifiedContract} from './private-contract-rank.js';
 import {quoteOnlyResearchPack} from './quote-review-bridge.js';
 import {candidateQuotes} from './candidate-quotes.js?v=20261120-private-recovery';
@@ -67,6 +67,34 @@ function renderWorkflow(rows=[]){
 }
 
 
+function renderQualification(rows,checks){
+ $('qualification-funnel').hidden=!previewMode||!scanner;
+ if($('qualification-funnel').hidden)return;
+ const counts=$('qualification-counts');
+ counts.replaceChildren();
+ let remaining=rows.length;
+ const gates=[
+  ['Included research contracts',null],
+  ['Current stock scan and bar', 'scan'],
+  ['Stock setup screen', 'setup'],
+  ['Completed stock trigger', 'trigger'],
+  ['Direction, expiry and liquidity screen', 'contract'],
+  ['Broker quote, price, delta and spread screen', 'quote'],
+ ];
+ for(const [label,stage] of gates){
+  if(stage)remaining-=checks.filter(check=>check.stage===stage).length;
+  const item=document.createElement('li');
+  item.textContent=label+' · '+remaining+' / '+rows.length;
+  counts.append(item);
+ }
+ const coverage=scanner.same_day_chain_coverage;
+ const fields=['SUCCESS','EMPTY_UNVERIFIED','SOURCE_FAILURE'];
+ const known=fields.every(key=>Number.isSafeInteger(coverage?.[key])&&coverage[key]>=0);
+ $('qualification-coverage').textContent=known
+  ? `Same-day public chains · ${coverage.SUCCESS} with rows, ${coverage.EMPTY_UNVERIFIED} empty and unverified, ${coverage.SOURCE_FAILURE} source failures. Review source coverage for unverified chains; later expirations may still have rows.`
+  : 'Same-day chain coverage is unavailable in this batch. Check scan health before drawing conclusions about missing contracts.';
+}
+
 function render(){
  $('load-test-batch').disabled=busy;
  $('session-info').textContent=recoveryMessage;$('clear-session').disabled=busy||!scanner&&!attempts.length;
@@ -99,20 +127,32 @@ function render(){
  if(scanner?.recovery_mode==='MISSING_DELTA_RESEARCH')$('snapshot-info').textContent=`${scannerSource} · Generated: ${scanner.generated_at} · ${scanner.included_contracts} included / ${scanner.research_seed_contracts} research candidates · ${scanner.omitted_contracts} omitted. Missing delta is deferred to private review; no contract or setup eligibility is approved. Snapshot freshness is separate from quote freshness.`;
  // Read the live disclosure state before rebuilding; toggle events may be queued behind an age tick.
  for(const detail of $('rows').querySelectorAll?.('details[data-contract]')||[]){const key=detail.getAttribute('data-contract');if(detail.open)openQuoteDetails.add(key);else openQuoteDetails.delete(key);}
- $('rows').replaceChildren();if(!scanner){$('refresh').disabled=true;$('quote-summary').textContent='No quotes checked.';renderWorkflow([]);previewControls();return [];}
- const rows=candidateQuotes(scanner,observations);
+ $('rows').replaceChildren();if(!scanner){$('refresh').disabled=true;$('quote-summary').textContent='No quotes checked.';renderWorkflow([]);renderQualification([],[]);previewControls();return [];}
+ const now=Date.now(),rows=candidateQuotes(scanner,observations,now);
  const within=rows.filter(r=>r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='WITHIN_LIMIT').length,above=rows.filter(r=>r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='ABOVE_LIMIT').length,below=rows.filter(r=>r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='BELOW_FLOOR').length;
+ const contexts=new Map(scanner.candidates.flatMap(c=>[...(c.options||[]),...Object.values(c.expiry_groups||{}).flatMap(g=>g?.options||[])].map(o=>[o.contract_id||`${c.ticker} ${o.strike} ${o.side} ${o.expiry}`,o.setup_context])));
+ const checks=new Map(rows.map(row=>[row,privateSetupCheck(scanner,contexts.get(row.contract),row,now)]));
+ renderQualification(rows,[...checks.values()]);
  const best=bestVerifiedContract(scanner,rows);
  $('quote-summary').textContent=`${within} fresh quotes within $0.10–$0.30 · ${below} below $0.10 · ${above} above $0.30 · ${rows.length-within-above-below} unverified or requires recheck. ${best?`Research watch in this ${rows.length}-contract batch: ${best.contract} · ask $${best.ask.toFixed(2)} · delta ${best.delta.toFixed(2)} · spread ${best.spread_pct.toFixed(1)}%. The ticker headline is relevant, but its directional catalyst and stock pattern are unverified. At the displayed ask, a later exit bid must reach at least $${best.ask.toFixed(2)} to break even before fees (current bid $${best.bid.toFixed(2)}). Profitability and remaining filters are unverified; refresh before any decision.`:'No contract in this batch has recent headline relevance, a stock trigger, and passing private quote, price and delta checks.'}`;
 
  for(const row of rows.filter(r=>!$('verified-only').checked||r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='WITHIN_LIMIT')){
  const tr=document.createElement('tr');
  const labels=['Contract','Bid / ask','Age (seconds)','$0.30 live ask','Quote check','Setup eligibility'];
- const source=scanner.candidates.flatMap(c=>c.options||[]).find(o=>(o.contract_id||`${o.ticker} ${o.strike} ${o.side} ${o.expiry}`)===row.contract);
- const setup=privateSetupCheck(scanner,source?.setup_context,row);
+ const context=contexts.get(row.contract),setup=checks.get(row);
  const guidance=previewMode&&row.reasons.includes('NO_CONTRACT_MATCH')?'No imported quote matches this exact contract.':previewMode&&row.reasons.includes('STALE_QUOTE')?'Imported quote is older than 60 seconds. Import a newer quote-only file.':quoteGuidance(row);
  const values=[row.contract,row.bid===undefined?'Unknown':`${row.bid} / ${row.ask}`,Number.isFinite(row.age_seconds)?row.age_seconds.toFixed(1):'Unknown',row.premium_status==='WITHIN_LIMIT'?'Within $0.10–$0.30':row.premium_status==='ABOVE_LIMIT'?'Above $0.30 · outside budget':row.premium_status==='BELOW_FLOOR'?'Below $0.10 · outside target':'Unknown · quote check required',guidance,setup.label];
  for(const value of values){const td=document.createElement('td');td.textContent=value;td.setAttribute?.('data-label',labels[tr.children.length]);tr.append(td);}
+ if(previewMode){
+  const next=document.createElement('p');
+  next.textContent=qualificationNextAction(setup,row,true);
+  tr.children[5].append(next);
+  if(['scan','setup'].includes(setup.stage)&&context?.scan_id===scanner.scan_id&&Array.isArray(context.qualification_reasons)&&context.qualification_reasons.length){
+   const why=document.createElement('p');
+   why.textContent='Scanner reasons at capture · '+context.qualification_reasons.join(' · ');
+   tr.children[5].append(why);
+  }
+ }
  const details=document.createElement('details');details.className='quote-details';details.setAttribute?.('data-contract',row.contract);details.open=openQuoteDetails.has(row.contract);
  details.ontoggle=()=>{if(!details.isConnected)return;if(details.open)openQuoteDetails.add(row.contract);else openQuoteDetails.delete(row.contract);};
  const summary=document.createElement('summary');summary.textContent='Spread, cost & provider details';details.append(summary);

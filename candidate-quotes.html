@@ -23,6 +23,11 @@
 <small id="capture-instructions">During capture, tap manually, then check for CAPTURED. Keep this tab awake; provider timestamps must fit the window. No automatic quote polling.</small>
 </aside>
 <section class="batch-card" aria-label="Captured batch"><h2>Captured batch</h2><p id="batch-identity">No batch loaded.</p><p id="batch-counts"></p><small>Quote refreshes preserve these contracts. New scanner results are not checked automatically. Export before replacing the batch.</small></section>
+<section class="batch-card" id="qualification-funnel" hidden aria-labelledby="qualification-heading">
+<h2 id="qualification-heading">Qualification funnel</h2>
+<ol id="qualification-counts"></ol>
+<p id="qualification-coverage"></p>
+</section>
 <p>
 <a href="./shadow-review.html">Open staging evidence review queue</a>
 </p>
@@ -121,7 +126,7 @@ If a request reports that sign-in or renewal is required, <a href="/private/plai
 </table>
 </div>
 </section>
-<script type="module" src="./candidate-quotes-panel.js?v=20261201-isolated-review-5">
+<script type="module" src="./candidate-quotes-panel.js?v=20261202-qualification-funnel">
 </script>
 </body>
 </html>

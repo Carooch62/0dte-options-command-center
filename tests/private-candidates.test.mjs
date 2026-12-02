@@ -84,6 +84,9 @@ test('isolated batch provenance is explicit while production remains the default
  assert.equal(projectCandidates(snapshot).environment,'production');
  const isolated=projectCandidates(snapshot,{environment:'isolated_test',source:'test/post-20261119 / market-dashboard.json'});
  assert.equal(isolated.environment,'isolated_test');
+ const withCoverage={...snapshot,coverage:{chain_status_counts:{SUCCESS:4,EMPTY_UNVERIFIED:70}}};
+ assert.deepEqual(projectCandidates(withCoverage,{environment:'isolated_test'}).same_day_chain_coverage,{SUCCESS:4,EMPTY_UNVERIFIED:70,SOURCE_FAILURE:0});
+ assert.equal(projectCandidates(withCoverage).same_day_chain_coverage,undefined);
  assert.match(isolated.source,/test\/post-20261119/);
 });
 

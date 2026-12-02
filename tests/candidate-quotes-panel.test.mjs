@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {candidateQuotes} from '../candidate-quotes.js';
-import {privateSetupCheck} from '../private-setup-check.js';
+import {privateSetupCheck,qualificationNextAction} from '../private-setup-check.js';
 import {bestVerifiedContract} from '../private-contract-rank.js';
 import {validateRobinhoodPack} from '../robinhood-review.js';
 import {validateBatch} from '../private-candidates.js';
@@ -17,7 +17,7 @@ async function harness(responses=[],storage=new Map(),prime=true,consent=()=>tru
  const get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);};let tick;
  const calls=[];const fetch=async(...args)=>{calls.push(args);return responses.shift();};
  const sessionStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
- new Function('document','fetch','setInterval','candidateQuotes','validateRobinhoodPack','validateBatch','quoteGuidance','appendQuoteEvidence','quoteEvidenceInput','scannerFromEvidencePacket','validationTiming','SESSION_KEY','sessionPayload','restoreSession','sessionStorage','confirm','quoteRequestTiming','requestJSON','safeRequestAttempts','captureWindows','captureAction','privateSetupCheck','bestVerifiedContract','location',source)({getElementById:get,createElement:node},fetch,fn=>tick=fn,candidateQuotes,validateRobinhoodPack,validateBatch,quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,SESSION_KEY,sessionPayload,restoreSession,sessionStorage,consent,quoteRequestTiming,(url,options,ms)=>requestJSON(url,options,ms,fetch),safeRequestAttempts,captureWindows,captureAction,privateSetupCheck,bestVerifiedContract,{hostname:preview?'0dte-options-command-center-test.h69htk56cq.workers.dev':'example.test'});
+ new Function('document','fetch','setInterval','candidateQuotes','validateRobinhoodPack','validateBatch','quoteGuidance','appendQuoteEvidence','quoteEvidenceInput','scannerFromEvidencePacket','validationTiming','SESSION_KEY','sessionPayload','restoreSession','sessionStorage','confirm','quoteRequestTiming','requestJSON','safeRequestAttempts','captureWindows','captureAction','privateSetupCheck','qualificationNextAction','bestVerifiedContract','location',source)({getElementById:get,createElement:node},fetch,fn=>tick=fn,candidateQuotes,validateRobinhoodPack,validateBatch,quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,SESSION_KEY,sessionPayload,restoreSession,sessionStorage,consent,quoteRequestTiming,(url,options,ms)=>requestJSON(url,options,ms,fetch),safeRequestAttempts,captureWindows,captureAction,privateSetupCheck,qualificationNextAction,bestVerifiedContract,{hostname:preview?'0dte-options-command-center-test.h69htk56cq.workers.dev':'example.test'});
  const load=async(id,data)=>get(id).onchange({target:{files:[{size:100,text:async()=>JSON.stringify(data)}]}});
  const id='bbdbf613-f3e0-4f68-9cc7-fc090ca84e24';const now=new Date().toISOString();
  if(prime){await load('scanner',{candidates:[{ticker:'SPY',options:[{strike:778,side:'call',expiry:'2026-10-12'}]}]});
@@ -42,12 +42,17 @@ test('isolated test loads a bounded public batch and keeps private actions disab
 test('isolated quote import records original provider clocks for followups without private requests',async()=>{
  const id='bbdbf613-f3e0-4f68-9cc7-fc090ca84e24';
  const now=new Date().toISOString(),expiry='2099-01-01';
- const batch={format:'candidate-identities-v1',selection_policy:'private-delta-handoff-v2',generated_at:now,scan_id:'test-quote',market_session:'OPEN',max_per_ticker:2,candidates:[{ticker:'SPY',options:[{contract_id:'SPY:2099-01-01:call:778',strike:778,side:'call',expiry,scanner_ask:.2,setup_context:{scan_id:'test-quote',bar_end:now,execution_state:'PASS',setup_qualified:false,qualification_checks:{},qualification_reasons:[]}}]}],included_contracts:1,total_contracts:1,qualifying_contracts:1,omitted_contracts:0};
+ const batch={format:'candidate-identities-v1',selection_policy:'private-delta-handoff-v2',generated_at:now,scan_id:'test-quote',same_day_chain_coverage:{SUCCESS:1,EMPTY_UNVERIFIED:2,SOURCE_FAILURE:1},market_session:'OPEN',max_per_ticker:2,candidates:[{ticker:'SPY',options:[{contract_id:'SPY:2099-01-01:call:778',strike:778,side:'call',expiry,scanner_ask:.2,setup_context:{scan_id:'test-quote',bar_end:now,execution_state:'PASS',setup_qualified:false,qualification_checks:{},qualification_reasons:['Company-specific catalyst not confirmed']}}]}],included_contracts:1,total_contracts:1,qualifying_contracts:1,omitted_contracts:0};
  const h=await harness([Response.json(batch)],new Map(),false,()=>true,true);
  await h.get('load-test-batch').onclick();
  const pack={format:'robinhood-research-v1',coverage_mode:'observations_only',retrieved_at:now,accounts:[],bars:[],observations:[{instrument:{id,chain_symbol:'SPY',strike_price:'778',type:'call',expiration_date:expiry,trade_value_multiplier:'100',state:'active',tradability:'tradable',sellout_datetime:'2099-01-01T20:00:00Z'},quote:{instrument_id:id,bid_price:'.19',ask_price:'.20',updated_at:now,delta:'.40',theta:'-.01'},received_at:now}]};
  await h.load('research',pack);
  assert.match(h.get('batch-counts').textContent,/1 exact metadata matches/);
+ assert.deepEqual(h.get('qualification-counts').children.map(x=>x.textContent.split(' · ')[1]),['1 / 1','1 / 1','0 / 1','0 / 1','0 / 1','0 / 1']);
+ assert.match(h.get('qualification-coverage').textContent,/2 empty and unverified, 1 source failures/);
+ const setup=h.get('rows').children[0].children[5];
+ assert.match(setup.children[0].textContent,/Skip this snapshot/);
+ assert.match(setup.children[1].textContent,/Company-specific catalyst not confirmed/);
  const saved=JSON.parse(h.storage.get(SESSION_KEY));
  assert.equal(saved.history.length,1);
  assert.equal(saved.history[0].observed_at,now);
