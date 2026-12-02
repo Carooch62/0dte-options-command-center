@@ -114,6 +114,17 @@ class ReliabilityTests(unittest.TestCase):
             finally:__import__('os').chdir(original)
     def test_wide_relative_spread_rejected(self):
         self.assertFalse(contract_checks(option(bid=.05,ask=.10),100)['tight_spread'])
+    def test_preferred_spread_inclusive_at_quote_boundaries(self):
+        for bid, ask, expected in [
+            (.23, .28, True),
+            (.27, .33, False),
+            (.18, .22, True),
+            (.17, .21, False),
+        ]:
+            with self.subTest(bid=bid, ask=ask):
+                result = contract_checks(option(bid=bid, ask=ask), 100)
+                self.assertEqual(result['tight_spread'], expected)
+                self.assertEqual('WIDE_SPREAD' in result['rejection_reasons'], not expected)
     def test_future_and_unknown_times_not_fresh(self):
         self.assertEqual(freshness('2099-01-01T00:00:00Z',NOW),'FUTURE')
         self.assertEqual(freshness(None,NOW),'UNKNOWN')

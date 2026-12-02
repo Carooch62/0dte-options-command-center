@@ -64,6 +64,8 @@ def contract_checks(o, price):
     mid = (bid + ask) / 2 if valid else None
     spread = ask - bid if valid else None
     relative = spread / mid * 100 if valid else None
+    # Match the private quote checks' tolerance for binary floating-point rounding.
+    tight_spread = valid and spread <= .05 + 1e-9 and relative <= 20 + 1e-9
     dist = abs(number(o.get('strike'), 0) - price) / price * 100 if price else None
     delta_min, delta_max = delta_bounds(o)
     delta_ok = verified_delta(o) and delta_min <= abs(number(o.get('delta'), 0)) <= delta_max
@@ -73,10 +75,10 @@ def contract_checks(o, price):
     elif not delta_ok: reasons.append('DELTA_OUTSIDE_RANGE')
     if dist is None or dist > 3: reasons.append('STRIKE_DISTANCE')
     if number(o.get('volume'), 0) < 20: reasons.append('LOW_VOLUME')
-    if not valid or spread > .05 or relative > 20: reasons.append('WIDE_SPREAD')
+    if not tight_spread: reasons.append('WIDE_SPREAD')
     return dict(quote_valid=valid, mid=mid, spread=spread, spread_pct=relative, distance_pct=dist,
                 delta_ok=delta_ok, delta_min=delta_min, delta_max=delta_max, preferred_delta=delta_ok and abs(number(o.get('delta'), 0)) >= (delta_min+delta_max)/2,
                 near_atm=dist is not None and dist <= 3,
-                tight_spread=valid and spread <= .05 and relative <= 20,
+                tight_spread=tight_spread,
                 usable_spread=valid and spread <= .10 and relative <= 30,
                 rejection_reasons=reasons)
