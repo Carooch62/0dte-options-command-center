@@ -34,7 +34,6 @@ RTX SBUX SCHW SLB SNOW SNAP SPOT XYZ TGT TMO TTD TWLO TXN U V VEEV VLO
 WBD WDC WDAY XLF XLK XLU XLY ZM ZS
 """.split()
 
-CBOE_BASE = "https://cdn.cboe.com/api/global/delayed_quotes/options"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
     "Accept": "application/json,text/plain,*/*",
@@ -301,7 +300,12 @@ def parse_osi(symbol):
 
 
 def fetch_cboe(t):
-    payload = request_json(f'{CBOE_BASE}/{t}.json', headers=HEADERS)
+    # The public delayed dashboard does not permit automated extraction.
+    # Retain the fixture parser below for historical observations only.
+    raise RuntimeError('Cboe dashboard automated access is unsupported')
+
+
+def parse_cboe(payload):
     rows = (payload.get('data') or {}).get('options')
     if not isinstance(rows, list) or not rows:
         raise ValueError('empty or malformed CBOE chain')
@@ -399,7 +403,7 @@ def nasdaq_options(t):
 
 def options(t):
     failures=[]
-    for provider_name,provider in (('fetch_cboe',fetch_cboe),('nasdaq_options',nasdaq_options)):
+    for provider_name,provider in (('nasdaq_options',nasdaq_options),):
         try:
             result=provider(t); result['errors']=failures
             return result
@@ -519,7 +523,7 @@ def main():
     out={'generated_at':datetime.now(timezone.utc).isoformat(), 'market_date':info['market_date'],
          'market_session':info['session'],'session_open_at':info['open_at'],'session_close_at':info['close_at'],
          'scan_mode':scan_mode,'scan_id':os.getenv('SCAN_REQUEST_ID') or os.getenv('GITHUB_RUN_ID') or str(time.time_ns()),
-         'workflow_run_id':os.getenv('GITHUB_RUN_ID'),'source':'Yahoo 5m bars + CBOE delayed options; Nasdaq fallback',
+         'workflow_run_id':os.getenv('GITHUB_RUN_ID'),'source':'Yahoo 5m bars + Nasdaq public option research; private quote verification separate',
          'data_quality':'DELAYED_RESEARCH','universe_size':len(universe),'scanned_rows':len(rows),
          'news_universe':len(news_rows),'news_selection':news_selection,
          'news_coverage':{status:sum(x['news_status']==status for x in rows)
