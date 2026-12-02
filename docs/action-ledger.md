@@ -649,3 +649,40 @@ remains prioritized under existing A06/U01/U03/U04 gates. Diagnose the
 EMPTY_UNVERIFIED cause before changing request budgets, eligibility, scoring
 or alerts. This is a review-branch ledger update only, not a tested code fix,
 deployment or live verification. No trading or production behavior changed.
+
+### December 2 closing review follow-up — evidence-only review
+
+The completed regular-session review confirmed private broker activity, but no
+account, contract, fill or price details are published here. The last public
+snapshot generated at 20:57:31Z was DELAYED_RESEARCH: 205/210 stock rows;
+8 SUCCESS, 62 EMPTY_UNVERIFIED and 3 SOURCE_FAILURE among 73 attempted
+option chains, with 132 chains not attempted. It retained zero eligible
+contracts in that snapshot, but incomplete coverage does not establish that
+no qualified market opportunities existed. A separate
+`data/closing-evidence/2026-12-02.json` file was absent at the 17:00 ET
+check; the near-close scan's final five-minute bar was not complete. The
+public option-observation file still ends November 18. Do not infer final
+bar outcomes or backdate later quotes, news or source observations into
+pre-entry evidence.
+
+The pre-entry public scan that had actually published before the private
+entry likewise had unverified option-chain coverage for the relevant
+underlying. A later-generated snapshot was not counted merely because its
+source clock preceded the fill. The linked broker read-only path and
+post-close quote were checked privately; neither supplies a timestamped
+pre-entry public option quote or verified net P&L. Private 5/10/15 quote
+research remains separate from public 5/15/30 research outcomes.
+
+Supported `staging-next-20261117` health still identifies its November 19
+19:05:39Z collection. The IWM control report checked November 28 still has
+zero coverage-eligible sessions, with three legacy-spec inputs excluded.
+A scheduled workflow is not a fresh OPEN packet. Prioritize diagnosing the
+EMPTY_UNVERIFIED/source-failure fraction, recording original post-close
+collection clocks, and retaining prospective staging packets. These are
+existing A06/U01/U03/U04 evidence gates, not newly validated algorithm
+changes. The independent live-broker renewal and research acceptance
+checks remain open.
+
+This section is prepared in PR193 for review only. It is documentation,
+not a tested code fix, deployment or live-verified improvement. No trades,
+production scoring, thresholds, eligibility or alert behavior changed.
