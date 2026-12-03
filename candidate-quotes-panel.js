@@ -3,7 +3,7 @@ import {bestVerifiedContract} from './private-contract-rank.js';
 import {quoteOnlyResearchPack} from './quote-review-bridge.js';
 import {candidateQuotes} from './candidate-quotes.js?v=20261120-private-recovery';
 import {validateRobinhoodPack} from './robinhood-review.js';
-import {validateBatch} from './private-candidates.js';
+import {isolatedBatchLoader} from './private-candidates.js?v=20261203-scan-consistency';
 import {quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,captureWindows,captureAction} from './quote-evidence.js?v=20261201-on-time-window';
 import {SESSION_KEY,sessionPayload,restoreSession} from './quote-session.js?v=20261120-private-recovery';
 import {quoteRequestTiming} from './quote-timing.js';
@@ -17,6 +17,7 @@ function previewControls(){
  $('refresh-help').textContent='The isolated test page cannot fetch broker quotes. Import a new quote-only file for each observation.';
 }
 const failure=e=>e.message;
+const loadIsolatedBatch=isolatedBatchLoader(path=>requestJSON(path,{},8000));
 let attempts=[],retryPath=null,authorizationChecked=false;
 async function readPrivate(path,body){
  const operation=path.split('?')[0];
@@ -169,14 +170,17 @@ function render(){
 }
 if(previewMode){$('load-test-batch').hidden=false;$('test-import-help').hidden=false;$('private-connection-section').hidden=true;$('private-sign-in-footer').hidden=true;$('capture-instructions').hidden=true;$('quote-page-eyebrow').textContent='ISOLATED TEST · LOCAL QUOTE REVIEW';$('capture-action').textContent='Review isolated research and imported quote evidence.';$('batch-intro').textContent='Load the latest bounded test-branch research batch. It contains public contract identities only. Import a separate quote-only file to compare exact broker metadata and original timestamps; stale observations cannot confirm an entry.';$('quote-step-heading').textContent='2 · Import quote evidence';$('connection-state').textContent='Isolated test: private brokerage routes are intentionally disabled. Import a quote-only file for local review.';$('status').textContent='Load the isolated test batch, then import a quote-only research file if available.';}
 $('load-test-batch').onclick=async()=>{
- if(!previewMode||busy||!mayReplace())return;
+ if(!previewMode||busy)return;
  busy=true;render();
  try{
-  const batch=validateBatch(await requestJSON('/data/candidate-quote-batch.json'));
-  scanner=batch;observations=[];evidenceHistory=[];scannerSource='ISOLATED TEST · public research identities';
+  const prior=scannerSource.startsWith('ISOLATED TEST')?scanner:null;
+  const batch=await loadIsolatedBatch(prior);
+  if(prior?.scan_id===batch.scan_id&&prior.generated_at===batch.generated_at){$('status').textContent='This matching test batch is already loaded. Existing quote observations were kept.';return;}
+  if(!mayReplace())return;
+  scanner=batch;observations=[];evidenceHistory=[];scannerSource='ISOLATED TEST · public research identities';persist();
   $('status').textContent=`Loaded ${batch.included_contracts} test research contracts. Import a separate quote-only file to review exact broker evidence; live quote retrieval is disabled here.`;
  }catch(e){$('status').textContent='Test research batch unavailable: '+failure(e);}
- finally{busy=false;persist();render();}
+ finally{busy=false;render();}
 };
 for(const id of ['scanner','research'])$(id).onchange=async e=>{if(busy||id==='scanner'&&!mayReplace())return;try{const f=e.target.files[0];if(!f)return;if(f.size>10000000)throw Error('Maximum file size is 10 MB');const data=JSON.parse(await f.text());if(id==='scanner'){if(!Array.isArray(data.candidates))throw Error('Expected scanner candidates');candidateQuotes(data,[]);scanner=data;observations=[];evidenceHistory=[];scannerSource='Imported file; environment unverified';}else {const pack=validateRobinhoodPack(data);if(previewMode&&(pack.coverage_mode!=='observations_only'||pack.accounts.length||pack.bars.length))throw Error('Test mode accepts quote-only files without accounts, trades or bars');if(previewMode&&!scanner)throw Error('Load the isolated test research batch before importing quotes');observations=pack.observations;if(previewMode)evidenceHistory=appendQuoteEvidence(scanner,observations,evidenceHistory);}render();persist();$('status').textContent='Snapshot checks updated. No scanner rankings changed.';}catch(e){render();persist();$('status').textContent=e.message;}};
 $('load-scanner').onclick=async()=>{

@@ -60,6 +60,35 @@ export function validateBatch(s){
  if(s.included_contracts!==contracts.length||!Number.isInteger(s.total_contracts)||s.total_contracts<contracts.length||s.omitted_contracts!==s.total_contracts-contracts.length||s.qualifying_contracts!==s.total_contracts)throw Error('Invalid batch coverage');
  return s;
 }
+// Used by the isolated quote panel. Never replace its loaded cohort on a
+// mixed publication or accept a rollback after seeing a newer scan in this tab.
+export function isolatedBatchLoader(read){
+ let latest=null;
+ const identity=(x,now)=>{
+  const stamp=Date.parse(x?.generated_at);
+  if(typeof x?.scan_id!=='string'||!/^test-[A-Za-z0-9_-]+$/.test(x.scan_id)||!Number.isFinite(stamp)||stamp>now||x.market_session!=='OPEN')return null;
+  return {id:x.scan_id,stamp};
+ };
+ const same=(a,b)=>!!a&&!!b&&a.id===b.id&&a.stamp===b.stamp;
+ function observe(seen){
+  if(seen&&(!latest||seen.stamp>latest.stamp))latest=seen;
+ }
+ return async function load(previous){
+  observe(identity(previous,Date.now()));
+  for(let attempt=0;attempt<2;attempt++){
+   const probes=await Promise.allSettled([read('/data/scan-health.json'),read('/data/candidate-quote-batch.json')]);
+   const now=Date.now(),health=probes[0].status==='fulfilled'?probes[0].value:null;
+   let batch=null;
+   try{
+    if(probes[1].status==='fulfilled'&&probes[1].value.environment==='isolated_test')batch=validateBatch(probes[1].value);
+   }catch{/* malformed batch never advances the watermark */}
+   const h=identity(health,now),b=identity(batch,now);
+   observe(h);observe(b);
+   if(same(h,b)&&same(b,latest))return batch;
+  }
+  throw Error('Test scan and quote batch do not match the latest published scan. Retry shortly; the loaded batch and observations were not replaced.');
+ };
+}
 export async function readSnapshot(response,limit=65536,validate=validateBatch){
  if(!response.ok)throw Error('Current scanner snapshot is unavailable');
  if(Number(response.headers.get('Content-Length'))>limit)throw Error('Scanner snapshot exceeds private loader limit');
