@@ -10,6 +10,9 @@ import {followExistingScan,refreshProgress,publishedReceipt,closedReceipt,refres
 import {thetaDecayPct,expirationView,finite,minutes,snapshotUsable,dataStatus,recordedState,stateLabel,quoteProvenance,matchesState,robinhoodStockUrl,contractExplanation,contractRank,contractShortlist,displayState,selectableContracts,contractGapLabel,tradePL,validTrade,riskSummary} from './dashboard-logic.js?v=20261203-ask-range';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const API='https://0dte-options-command-center.h69htk56cq.workers.dev';
+const PREVIEW=location.hostname==='0dte-options-command-center-test.h69htk56cq.workers.dev';
+const TEST_SCAN_ACTION='https://github.com/Carooch62/0dte-options-command-center/actions/workflows/test-market-scan.yml';
+const PREVIEW_SCAN_NOTE='This preview only reloads published test data. To start a new isolated scan, use GitHub Actions.';
 const DATA=location.hostname==='localhost'||location.hostname==='127.0.0.1'?'./data/':'https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/';
 let lastChecked=null,checkChanged=false;
 let data=null,previous=null,laterExpiryShadow=null,auto=true,timer,loadPromise=null,active=null,polling=false,dataDownloadFailed=false,lastRefresh=null,backendHealth=null,reloadMessage='',schedulerRun=null;
@@ -282,13 +285,13 @@ function renderRefresh(){
  const steps=r&&!r.busy?refreshProgress({requestStatus:r.requestStatus,run:r.run,published:!!r.receipt,closed:!!r.closed,waiting:!!r.waiting,following:r.following}):[];
  if(r?.unverified){for(const step of steps)if(step.state==='active'||step.state==='waiting'){step.state='unverified';step.detail='Publication could not be verified';}steps.at(-1).label='Check ended';}
  const elapsed=r?Math.max(0,Math.floor(((r.finished||Date.now())-r.started)/1000)):0;
- let message=r?.message||'Ready to refresh. Live progress will appear here.';
+ let message=PREVIEW?PREVIEW_SCAN_NOTE:r?.message||'Ready to refresh. Live progress will appear here.';
  if(r?.receipt){const c=r.receipt.coverage||{};message=`Refresh completed. Published ${time(r.receipt.generated_at)} · ${c.stocks_received??'—'} stock rows · ${c.chains_attempted??'—'} chain checks.${data?.scan_id!==r.id?' Newer results are already displayed.':''}`;}
  if(r?.closed)message='Market closed · refresh finished. The last scan and its recorded statuses are retained.';
  if(r?.waiting)message=`Waiting for the first completed five-minute market bar${r.waiting.retry_after?' at '+time(r.waiting.retry_after):''}. This request finished without new market data. The next scheduled scan will try again; the last snapshot is retained.`;
  if(!active&&!r?.busy&&schedulerRun?.publicationNote&&schedulerRun.status!=='completed')message=schedulerRun.publicationNote;
  if(active?.run?.publicationNote)message=active.run.publicationNote;
- const current=steps.find(s=>s.state==='active'),title=r?.unverified?'Run finished · data not verified':r?.waiting?'Waiting for first bar':r?.closed?'Market closed':r?.receipt?'Refresh complete':r?.failed?'Refresh interrupted':r?.busy?'Scan request not started':active?.following?'Following existing scan':current?.label||'Scanner updates';
+ const current=steps.find(s=>s.state==='active'),title=PREVIEW?'Test scan status':r?.unverified?'Run finished · data not verified':r?.waiting?'Waiting for first bar':r?.closed?'Market closed':r?.receipt?'Refresh complete':r?.failed?'Refresh interrupted':r?.busy?'Scan request not started':active?.following?'Following existing scan':current?.label||'Scanner updates';
  $('scanProgress').innerHTML=`<div class="refresh-box ${r?.failed?'failed':r?.finished?'finished':''}" role="status" aria-live="polite"><div class="row"><b>${esc(title)}</b><small>${r?.busy?'Not started':r?.finished?'Finished':active?'In progress':'Ready'}</small></div><p class="refresh-message">${esc(message)}</p><p class="smallnote">Displayed snapshot: ${esc(time(data?.generated_at))}${dataDownloadFailed?' · Download failed; prior snapshot retained.':backendHealth?.error?' · Latest scan reported an error; displayed data may be from an earlier run.':''}</p>${steps.length?`<ol class="refresh-timeline">${steps.map(s=>`<li class="${s.state}" ${s.state==='active'?'aria-current="step"':''} title="${esc(s.detail)}"><span>${s.state==='done'?'✓':s.state==='failed'?'!':s.state==='skipped'?'—':s.state==='active'?'●':'○'}</span> ${esc(s.label)}${s.state==='skipped'?' (skipped)':''}</li>`).join('')}</ol>`:''}${current?.detail?`<p class="smallnote">${esc(current.detail)}</p>`:''}<div class="smallnote">${r?`Requested ${esc(time(r.started))} · ${Math.floor(elapsed/60)}m ${elapsed%60}s${r.run?.url?` · <a href="${esc(r.run.url)}" target="_blank" rel="noopener">View run</a>`:''}`:''}${reloadMessage?`<br>${esc(reloadMessage)}`:''}${backendHealth?`<br>Latest scanner result: ${esc(backendHealth.status)} · ${esc(time(backendHealth.updated_at))}${backendHealth.error?' · '+esc(backendHealth.error):''}`:''}</div></div>`;
  if($('cleanScanBrief')){$('cleanScanBrief').textContent=title+' · details';if(r?.failed||r?.unverified||dataDownloadFailed||backendHealth?.error)$('cleanScanDetails').open=true;}
 
@@ -325,7 +328,7 @@ async function load(manual=false){
  })();
  try{await loadPromise;}finally{loadPromise=null;if(requestedWindow!==$('expiration').value)void load();}
 }
-function enableScan(enabled){$('scan').disabled=!enabled;$('wave').disabled=!enabled;}
+function enableScan(enabled){$('scan').disabled=PREVIEW||!enabled;$('wave').disabled=PREVIEW||!enabled;}
 async function pollRun(){
  if(!active||document.hidden||polling)return;
  polling=true;const id=active.id;
@@ -358,7 +361,7 @@ async function pollRun(){
  finally{polling=false;}
 }
 async function startScan(mode){
- if(refreshBlocksNewRequest(active))return;
+ if(PREVIEW||refreshBlocksNewRequest(active))return;
  active={id:crypto.randomUUID(),started:Date.now(),requestStatus:'sending',message:'Sending refresh request…'};
  const id=active.id;save('0dteActiveScan',active);rememberRefresh(active);enableScan(false);renderRefresh();
  let rejected=false;
@@ -454,11 +457,22 @@ function setupCleanLayout(){
  }
 }
 setupCleanLayout();
+if(PREVIEW){
+ const controls=$('scan').closest('.controls');
+ for(const id of ['scan','wave']){$(id).hidden=true;$(id).disabled=true;}
+ const config=controls.querySelector('details');
+ const link=config.querySelector('a');link.href=TEST_SCAN_ACTION;link.textContent='Run isolated scan in GitHub';controls.insertBefore(link,config);
+ const scanPanel=controls.closest('.scan-panel'),details=$('cleanScanDetails');
+ const instruction=scanPanel.querySelector(':scope > p.smallnote')||details.querySelector(':scope > p.smallnote');
+ if(instruction)instruction.textContent=PREVIEW_SCAN_NOTE;
+ const coverageNote=(scanPanel.querySelector('.coverage-details')||details.querySelector('.coverage-details'))?.querySelector('p.smallnote');
+ if(coverageNote)coverageNote.textContent='Auto-check only downloads published test results. Market bars and option quotes have their own timestamps.';
+}
 attachTradeExitAssistant({board:$('board'),journal:$('journal'),getSnapshot:()=>data});
 attachDashboardOptionQuotes({board:$('board'),getTrades:()=>trades,getSnapshot:()=>data,
  getAskRange:currentAskRange});
 
-active=read('0dteActiveScan',null);lastRefresh=read('0dteLastRefresh',null);enableScan(!refreshBlocksNewRequest(active));renderRefresh();renderJournal();await load();startTimer();if(active)pollRun();
+active=PREVIEW?null:read('0dteActiveScan',null);lastRefresh=PREVIEW?null:read('0dteLastRefresh',null);enableScan(!refreshBlocksNewRequest(active));renderRefresh();renderJournal();await load();startTimer();if(active)pollRun();
 setInterval(()=>{if(!document.hidden){$('clock').textContent=new Date().toLocaleString('en-US',{timeZone:'America/New_York'})+' ET';render();renderJournal();}},15000);
 setInterval(pollRun,5000);
 setInterval(()=>{if(!document.hidden&&active)renderRefresh();},1000);
