@@ -390,17 +390,58 @@ def parse_nasdaq_rows(rows, today, max_days=0):
 
 def nasdaq_options(t):
     today = datetime.now(ET).date()
-    data = request_json(f'https://api.nasdaq.com/api/quote/{t}/option-chain',
-                        params={'assetclass':'etf' if t in CORE_TICKERS else 'stocks','limit':'1000'},
-                        headers={**HEADERS,'Referer':'https://www.nasdaq.com/'})
-    rows = ((data.get('data') or {}).get('table') or {}).get('rows')
-    if not isinstance(rows,list) or not rows: raise ValueError('empty Nasdaq chain')
-    opts = parse_nasdaq_rows(rows,today,max_days=31)
+    assetclass = 'etf' if t in NASDAQ_ETF_TICKERS else 'stocks'
+    meta = {'assetclass': assetclass}
+    try:
+        data = request_json(f'https://api.nasdaq.com/api/quote/{t}/option-chain',
+                            params={'assetclass':assetclass,'limit':'1000'},
+                            headers={**HEADERS,'Referer':'https://www.nasdaq.com/'})
+    except Exception as exc:
+        exc.nasdaq_diagnostics = {
+            **meta, 'reason':'MALFORMED_JSON' if isinstance(exc, ValueError) else 'PROVIDER_REQUEST_ERROR',
+        }
+        raise
+
+    def failure(reason):
+        exc = ValueError('empty Nasdaq chain' if reason == 'EMPTY_PROVIDER_TABLE' else reason)
+        exc.nasdaq_diagnostics = {**meta, 'reason':reason}
+        return exc
+
+    if not isinstance(data, dict):
+        raise failure('MALFORMED_PROVIDER_PAYLOAD')
+    status = data.get('status')
+    code = status.get('rCode') if isinstance(status, dict) else None
+    if type(code) is int and 100 <= code <= 599:
+        meta['provider_code'] = code
+    payload = data.get('data')
+    if payload is not None and not isinstance(payload, dict):
+        raise failure('MALFORMED_PROVIDER_PAYLOAD')
+    table = (payload or {}).get('table')
+    if table is not None and not isinstance(table, dict):
+        raise failure('MALFORMED_PROVIDER_PAYLOAD')
+    rows = (table or {}).get('rows')
+    if rows is None or rows == []:
+        meta['raw_rows'] = 0
+        raise failure('EMPTY_PROVIDER_TABLE')
+    if not isinstance(rows, list):
+        raise failure('MALFORMED_PROVIDER_PAYLOAD')
+    meta['raw_rows'] = len(rows)
+    try:
+        opts = parse_nasdaq_rows(rows,today,max_days=31)
+    except Exception as exc:
+        exc.nasdaq_diagnostics = {**meta, 'reason':'CHAIN_PARSE_ERROR'}
+        raise
     for o in opts:
         o['contract_id'] = f"{t}:{o['expiry']}:{o['side']}:{o['strike']}"
+    same_day = sum(o['dte']==0 for o in opts)
+    reason = ('SAME_DAY_ROWS_RETAINED' if same_day else
+              'LATER_EXPIRY_ONLY' if opts else 'NO_RETAINED_CONTRACTS')
     # This fallback may be paginated/incomplete, so empty is not proof of no expiry.
     return {'contracts':opts,'source':'Nasdaq public chain','timestamp':None,
-            'status':'SUCCESS' if any(o['dte']==0 for o in opts) else 'EMPTY_UNVERIFIED'}
+            'status':'SUCCESS' if same_day else 'EMPTY_UNVERIFIED',
+            'nasdaq_diagnostics':{**meta, 'reason':reason, 'same_day_contracts':same_day,
+                                  'later_contracts':len(opts)-same_day}}
+
 
 def options(t):
     failures=[]; diagnostics=[{'provider':'fetch_cboe','status':'AUTOMATED_ACCESS_UNSUPPORTED','duration_ms':0}]
@@ -409,12 +450,14 @@ def options(t):
         try:
             result=provider(t)
             diagnostics.append({'provider':provider_name,'status':result.get('status','UNKNOWN'),
-                                'duration_ms':round((time.perf_counter()-started)*1000)})
+                                'duration_ms':round((time.perf_counter()-started)*1000),
+                                **result.get('nasdaq_diagnostics',{})})
             result['errors']=failures; result['provider_diagnostics']=diagnostics
             return result
         except Exception as exc:
             diagnostic={'provider':provider_name,'status':'SOURCE_FAILURE',
-                        'duration_ms':round((time.perf_counter()-started)*1000),'error':type(exc).__name__}
+                        'duration_ms':round((time.perf_counter()-started)*1000),'error':type(exc).__name__,
+                        **getattr(exc,'nasdaq_diagnostics',{})}
             if isinstance(exc,requests.HTTPError) and exc.response is not None:
                 diagnostic['http_status']=exc.response.status_code
             diagnostics.append(diagnostic)
@@ -473,6 +516,8 @@ def enrich_options(x, result):
              options_quality='FULL_GREEKS' if any(o.get('greeks_verified') for o in zero) else 'CHAIN_ONLY' if zero else 'NONE')
 
 CORE_TICKERS=('SPY','QQQ','IWM','SMH','GLD','XLF')
+# Provider routing is independent of membership in the core scan priority set.
+NASDAQ_ETF_TICKERS=frozenset(('SPY','QQQ','IWM','SMH','GLD','XLF','XLU','XLK','XLY'))
 
 def discover_tickers():
     def one(screen):
