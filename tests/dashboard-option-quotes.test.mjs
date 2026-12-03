@@ -43,3 +43,24 @@ test('discovery cannot label a contract verified from a different scan or stock 
   assert.equal(discoveryMatchesScan(changed,snapshot,'TEST'),false);
  assert.equal(discoveryMatchesScan(result,{...snapshot,scan_id:null},'TEST'),false);
 });
+
+import {requestDashboardDiscovery} from '../dashboard-option-quotes.js';
+test('passes the dashboard range to private verification and rejects old or out-of-range responses',async()=>{
+ const selected={ask_min:'0.10',ask_max:'1.00'};
+ const snapshot={scan_id:'scan-current',generated_at:at,candidates:[{ticker:'TEST',direction:'UP'}]};
+ const result=await requestDashboardDiscovery('TEST',selected,async(path,options)=>{
+  assert.equal(path,'/private/plaid/robinhood/discover');
+  assert.equal(options.method,'POST');
+  const {ticker,ask_range}=JSON.parse(options.body);
+  assert.deepEqual(ask_range,{ask_min:.10,ask_max:1});
+  return {status:'VERIFIED_WATCH',scan_id:snapshot.scan_id,generated_at:at,ticker,ask_range,best:{ticker:'TEST',side:'call',ask:1},alternates:[{ask:.65}]};
+ });
+ assert.equal(discoveryMatchesScan(result,snapshot,'TEST',selected),true);
+ assert.equal(discoveryMatchesScan(result,snapshot,'TEST',{ask_min:.10,ask_max:.30}),false);
+ assert.equal(discoveryMatchesScan({...result,best:{...result.best,ask:1.01}},snapshot,'TEST',selected),false);
+ assert.equal(discoveryMatchesScan({...result,alternates:[{ask:.09}]},snapshot,'TEST',selected),false);
+ assert.equal(discoveryMatchesScan({...result,ask_range:undefined},snapshot,'TEST',selected),false);
+ for(const invalid of [{ask_min:'',ask_max:'1'},{ask_min:1,ask_max:.10},{ask_min:.10,ask_max:.101}]){
+  await assert.rejects(requestDashboardDiscovery('TEST',invalid,()=>assert.fail('must not request an invalid range')),/valid contract ask range/);
+ }
+});

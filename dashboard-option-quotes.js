@@ -3,6 +3,7 @@ import {attachPositionPlanControls} from './dashboard-position-plans.js';
 import {QuotePoller,quoteSessionOpen} from './quote-poller.js';
 import {requestJSON} from './private-request.js';
 import {candidateQuotes} from './candidate-quotes.js';
+import {DEFAULT_ASK_RANGE,normalizeAskRange,sameAskRange,askInRange} from './contract-ask-range.js';
 export const PRIVATE_DASHBOARD='https://0dte-options-command-center.h69htk56cq.workers.dev/dashboard_liquid.html?v=20261119-auto-exits';
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function optionIdentity(raw){
@@ -12,10 +13,16 @@ export function optionIdentity(raw){
 }
 export function quoteSignInUrl(contract){const back='/dashboard_liquid.html?v=20261119-auto-exits#rh-quote='+encodeURIComponent(JSON.stringify(optionIdentity(contract)));return '/private/plaid/robinhood/sign-in?'+new URLSearchParams({return_to:back});}
 export function privateQuoteUrl(raw){return PRIVATE_DASHBOARD+'#rh-quote='+encodeURIComponent(JSON.stringify(optionIdentity(raw)));}
-export function discoveryMatchesScan(data,snapshot,ticker){
+export function discoveryMatchesScan(data,snapshot,ticker,askRange){
  return Boolean(data&&snapshot&&typeof snapshot.scan_id==='string'&&snapshot.scan_id&&data.scan_id===snapshot.scan_id&&
    typeof snapshot.generated_at==='string'&&data.generated_at===snapshot.generated_at&&data.ticker===ticker&&
+   (askRange===undefined||(sameAskRange(askRange,data.ask_range)&&(data.status!=='VERIFIED_WATCH'||(askInRange(data.best?.ask,askRange)&&(!Array.isArray(data.alternates)||data.alternates.every(x=>askInRange(x?.ask,askRange)))))))&&
    (data.status!=='VERIFIED_WATCH'||(data.best&&data.best.ticker===ticker&&data.best.side===(snapshot.candidates?.find(c=>c.ticker===ticker)?.direction==='UP'?'call':'put'))));
+}
+export async function requestDashboardDiscovery(ticker,range,read=requestJSON){
+ const askRange=normalizeAskRange(range);
+ if(!askRange)throw Error('Enter a valid contract ask range in cents.');
+ return read('/private/plaid/robinhood/discover',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'RobinhoodQuotes'},body:JSON.stringify({ticker,ask_range:askRange})},120000);
 }
 function exactInstrument(c,i){return i&&uuid.test(i.id)&&i.chain_symbol===c.ticker&&i.type===c.side&&i.expiration_date===c.expiry&&Number(i.strike_price)===c.strike;}
 export async function fetchOptionQuote(raw,read=requestJSON){
@@ -40,7 +47,7 @@ export function optionQuoteView(record,now=Date.now()){
   status:!clockValid?'UNKNOWN QUOTE TIME':age>60?'STALE QUOTE':row.status==='QUOTE_CHECK_PASSED'?'FRESH QUOTE · CHECKS PASSED':'QUOTE REQUIRES REVIEW',reasons:row.reasons};
 }
 export function matchingQuoteFills(contract,trades){return (Array.isArray(trades)?trades:[]).filter(t=>t&&t.exit==null&&t.ticker===contract.ticker&&t.contract===contract.contract_id&&t.expiry===contract.expiry&&typeof t.entry==='number'&&Number.isFinite(t.entry)&&t.entry>0).slice(0,20);}
-export function attachDashboardOptionQuotes({board,getTrades=()=>[],getSnapshot=()=>null,journal=document.getElementById('journal'),privateOrigin=location.origin==='https://0dte-options-command-center.h69htk56cq.workers.dev',read=requestJSON}){
+export function attachDashboardOptionQuotes({board,getTrades=()=>[],getSnapshot=()=>null,getAskRange=()=>DEFAULT_ASK_RANGE,journal=document.getElementById('journal'),privateOrigin=location.origin==='https://0dte-options-command-center.h69htk56cq.workers.dev',read=requestJSON}){
  const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const panel=document.createElement('section');panel.id='privateOptionQuote';panel.className='panel';panel.style.overflowWrap='anywhere';panel.hidden=true;board.before(panel);
  let validation=[],selected=null,record=null,busy=false,inFlight=false,generation=0,error='',errorCode='',refreshButton,metrics={requests:0,successful:0,fresh:0,last_ms:null};
@@ -75,14 +82,14 @@ export function attachDashboardOptionQuotes({board,getTrades=()=>[],getSnapshot=
  function showDiscovery(ticker){
   const item=discovery.get(ticker);
   if(!item)return {text:'',busy:false};
-  if(item.scanId!==getSnapshot()?.scan_id){discovery.delete(ticker);return {text:'',busy:false};}
+  if(item.scanId!==getSnapshot()?.scan_id||!sameAskRange(item.askRange,getAskRange())){discovery.delete(ticker);return {text:'',busy:false};}
   if(item.busy)return {text:'Checking current stock setup, complete expiration and nearby Robinhood contracts…',busy:true};
   if(item.quoteTime&&Date.now()-Date.parse(item.quoteTime)>60000)return {text:'Verification quote is over 60 seconds old. Verify again before using this contract.',busy:false};
   return {text:item.text,busy:false};
  }
  function addControls(){
   const snapshot=getSnapshot(),scanAge=Date.now()-Date.parse(snapshot?.generated_at);
-  const autoEligible=privateOrigin&&!document.hidden&&quoteSessionOpen(snapshot)&&scanAge>=0&&scanAge<7*60000;
+  const autoEligible=privateOrigin&&!!normalizeAskRange(getAskRange())&&!document.hidden&&quoteSessionOpen(snapshot)&&scanAge>=0&&scanAge<7*60000;
   const autoTickers=new Set(autoEligible?(snapshot.candidates||[]).filter(x=>x.setup_qualified===true&&['WATCH','SECOND-WAVE','TRIGGERED','CONFIRMED'].includes(x.execution_state)).slice(0,2).map(x=>x.ticker):[]);
   if(privateOrigin)for(const article of board.querySelectorAll('article.candidate')){
    const ticker=article.querySelector('[data-star]')?.dataset.star;
@@ -90,23 +97,27 @@ export function attachDashboardOptionQuotes({board,getTrades=()=>[],getSnapshot=
    if(article.querySelector('[data-discover-option]'))continue;
    const button=document.createElement('button');button.type='button';button.dataset.discoverOption=ticker;button.textContent='Verify call / put with Robinhood';
    const result=document.createElement('p');result.className='smallnote';result.setAttribute('role','status');
-   const initial=showDiscovery(ticker);button.disabled=initial.busy;result.textContent=initial.text;
+   const initial=showDiscovery(ticker),validRange=!!normalizeAskRange(getAskRange());button.disabled=initial.busy||!validRange;result.textContent=validRange?initial.text:'Enter a valid contract ask range in cents.';
    button.onclick=async()=>{
-    const scanId=getSnapshot()?.scan_id;
-    discovery.set(ticker,{scanId,busy:true});button.disabled=true;result.textContent=showDiscovery(ticker).text;
+    const scanId=getSnapshot()?.scan_id,askRange=normalizeAskRange(getAskRange());
+    if(!askRange)return;
+    const pending={scanId,askRange,busy:true};
+    discovery.set(ticker,pending);button.disabled=true;result.textContent=showDiscovery(ticker).text;
+    const current=()=>discovery.get(ticker)===pending&&scanId===getSnapshot()?.scan_id&&sameAskRange(askRange,getAskRange());
+    const rangeLabel='$'+askRange.ask_min.toFixed(2)+'–$'+askRange.ask_max.toFixed(2);
     try{
-     const data=await read('/private/plaid/robinhood/discover',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'RobinhoodQuotes'},body:JSON.stringify({ticker})},120000);
-     if(scanId!==getSnapshot()?.scan_id){discovery.delete(ticker);return;}
-     if(!discoveryMatchesScan(data,getSnapshot(),ticker)){
-      discovery.set(ticker,{scanId,text:'Verification came from a different or unverified scan. Reload scanner data and verify again.'});
+     const data=await requestDashboardDiscovery(ticker,askRange,read);
+     if(!current())return;
+     if(!discoveryMatchesScan(data,getSnapshot(),ticker,askRange)){
+      discovery.set(ticker,{scanId,askRange,text:'Verification did not match the current scan and ask range. Reload the scanner data and verify again.'});
       return;
      }
      let message,quoteTime;
-     if(data.status==='VERIFIED_WATCH'&&data.best){const b=data.best;quoteTime=b.quote_updated_at;message=`Best verified watch among ${data.checked} checked (${data.near_atm} nearby): ${ticker} ${b.expiry} ${b.strike} ${b.side.toUpperCase()} · ask ${b.ask.toFixed(2)} · delta ${b.delta.toFixed(2)} · spread ${b.spread_pct.toFixed(1)}% · volume ${b.volume} · quote ${b.quote_updated_at}. Check the current quote and remaining risk filters before trading. ${data.limitation}`;}
-     else message=`No verified contract: ${data.reason||data.status||'unknown'}. ${data.checked??0} checked${data.expiry?' for '+data.expiry:''}.`;
-     discovery.set(ticker,{scanId,text:message,quoteTime});
-    }catch(e){if(scanId===getSnapshot()?.scan_id)discovery.set(ticker,{scanId,text:e.message||'Robinhood verification unavailable.'});}
-    finally{const current=board.querySelector(`article.candidate [data-discover-option="${ticker}"]`);if(current){const state=showDiscovery(ticker);current.disabled=state.busy;current.nextElementSibling.textContent=state.text;}}
+     if(data.status==='VERIFIED_WATCH'&&data.best){const b=data.best;quoteTime=b.quote_updated_at;message=`Best verified watch in ${rangeLabel} among ${data.checked} checked (${data.near_atm} nearby): ${ticker} ${b.expiry} ${b.strike} ${b.side.toUpperCase()} · ask ${b.ask.toFixed(2)} · delta ${b.delta.toFixed(2)} · spread ${b.spread_pct.toFixed(1)}% · volume ${b.volume} · quote ${b.quote_updated_at}. Check the current quote and remaining risk filters before trading. ${data.limitation}`;}
+     else message=`No verified contract in ${rangeLabel}: ${data.reason||data.status||'unknown'}. ${data.checked??0} checked${data.expiry?' for '+data.expiry:''}.`;
+     discovery.set(ticker,{scanId,askRange,text:message,quoteTime});
+    }catch(e){if(current())discovery.set(ticker,{scanId,askRange,text:e.message||'Robinhood verification unavailable.'});}
+    finally{const currentButton=board.querySelector(`article.candidate [data-discover-option="${ticker}"]`);if(currentButton){const state=showDiscovery(ticker),valid=!!normalizeAskRange(getAskRange());currentButton.disabled=state.busy||!valid;currentButton.nextElementSibling.textContent=valid?state.text:'Enter a valid contract ask range in cents.';}}
    };
    article.append(button,result);
    const key=snapshot?.scan_id+':'+ticker;

@@ -216,3 +216,15 @@ test('watch states exclude skipped setups by default while preserving audit view
  assert(matchesState(skipped,{},'PASS'));
  assert(matchesState(skipped,{},'ALL'));
 });
+
+test('dashboard research shortlist uses both inclusive ask controls up to one dollar',()=>{
+ const priced=(id,ask,extra={})=>({...pickOption,contract_id:id,ask,bid:ask-.01,...extra});
+ const row={direction:'UP',execution_state:'WATCH',bar_end:data.generated_at,eligible_contracts:[
+  priced('low',.09),priced('lo',.10),priced('middle',.65),priced('hi',1),priced('high',1.01),priced('unverified',.75,{delta_verified:false})
+ ]};
+ const ids=(a,b)=>contractShortlist(row,data,a,b,now).map(x=>x.option.contract_id).sort();
+ assert.deepEqual(ids(.10,.30),['lo']);
+ assert.deepEqual(ids(.10,1),['hi','lo','middle']);
+ assert.deepEqual(ids(.65,1),['hi','middle']);
+ assert.deepEqual(ids(1,.10),[]);
+});

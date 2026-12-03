@@ -50,3 +50,25 @@ test('conflicting duplicate contract metadata cannot produce a best watch',async
  assert.equal(result.status,'COVERAGE_UNVERIFIED');
  assert.equal(result.reason,'Conflicting contract metadata');
 });
+
+test('a dashboard range changes live ask selection before ranking, without weakening quality gates',async()=>{
+ const observations=[
+  {ask_price:'.09',bid_price:'.08'},
+  {ask_price:'.10',bid_price:'.09'},
+  {ask_price:'.30',bid_price:'.29'},
+  {ask_price:'.65',bid_price:'.62'},
+  {ask_price:'1.00',bid_price:'.98'},
+  {ask_price:'1.01',bid_price:'.98'},
+  {ask_price:'.60',bid_price:'.49',delta:'.40'},
+  {ask_price:'.70',bid_price:'.68',delta:'.55'},
+  {ask_price:'.75',bid_price:'.73',updated_at:'2026-11-24T14:58:00Z'},
+ ];
+ const instruments=observations.map((_,i)=>({...instrument,id:`22222222-2222-2222-2222-${String(i+1).padStart(12,'0')}`,strike_price:String(100+i*.25)}));
+ const mocked=async(name)=>name==='get_option_instruments'?{instruments}:name==='get_option_quotes'?{results:observations.map((x,i)=>({quote:{...quote,...x,instrument_id:instruments[i].id}}))}:provider(name);
+ const select=async(r)=>{const x=await discoverOptionWatch(stock,mocked,now,12,r);return [x.best,...x.alternates].filter(Boolean).map(y=>y.ask);};
+ assert.deepEqual((await select(undefined)).sort((a,b)=>a-b),[.10,.30]);
+ assert.deepEqual((await select({ask_min:.65,ask_max:1})).sort((a,b)=>a-b),[.65,1]);
+ const expanded=await select({ask_min:.10,ask_max:1});
+ assert(expanded.some(x=>x>.30));assert(expanded.every(x=>[.10,.30,.65,1].includes(x)));
+ assert.equal((await discoverOptionWatch(stock,()=>assert.fail('invalid range must not call broker'),now,12,{ask_min:1,ask_max:.1})).status,'INVALID_ASK_RANGE');
+});

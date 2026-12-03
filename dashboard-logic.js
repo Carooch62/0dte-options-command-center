@@ -92,6 +92,7 @@ export function contractGapLabel(row) {
 }
 
 export function contractExplanation(row,min=.1,max=.3) {
+  if(!Number.isFinite(min)||!Number.isFinite(max)||min<0||max<min)return 'Enter a valid minimum and maximum ask.';
   const matches=selectableContracts(row,min,max);
   if(matches.length)return `${matches.length} contracts pass your price and quality filters. Quotes remain delayed; verify current quotes separately.`;
   if(row.chain_status==='NOT_SCANNED'||row.chain_attempted===false)return 'Option chain not scanned in this run. No contract assessment is available yet.';

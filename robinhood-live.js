@@ -2,6 +2,7 @@
 import {evidenceRecords,mergeEvidence} from './private-evidence.js';
 import {contractRequest,resolveContracts,readSnapshot} from './private-candidates.js';
 import {discoveryStock,discoverOptionWatch} from './private-option-discovery.js';
+import {DEFAULT_ASK_RANGE,normalizeAskRange} from './contract-ask-range.js';
 import {validateRecoveryBatch} from './private-recovery.js';
 import {accessCheck} from './plaid-sync.js';
 import {quoteRequestTiming} from './quote-timing.js';
@@ -314,19 +315,22 @@ export async function handleRobinhood(request,env){
   return reply({ok:true,connected:false,revocation_note:'Stored authorization erased. Remove this client in Robinhood to revoke its provider authorization.'},200,{'Set-Cookie':cookie('',0)});
  }
  if(path==='/private/plaid/robinhood/discover'&&request.method==='POST'){
-  let ticker;try{const raw=await request.text();if(raw.length>100)throw Error();ticker=JSON.parse(raw).ticker;if(!/^[A-Z][A-Z0-9.-]{0,9}$/.test(ticker))throw Error();}catch{return reply({ok:false,error:'Select one stock ticker'},400);}
+  let ticker,askRange;try{const raw=await request.text();if(raw.length>200)throw Error();const body=JSON.parse(raw);ticker=body?.ticker;if(typeof ticker!=='string'||!/^[A-Z][A-Z0-9.-]{0,9}$/.test(ticker))throw Error();
+   askRange=Object.hasOwn(body,'ask_range')?normalizeAskRange(body.ask_range):DEFAULT_ASK_RANGE;
+  }catch{return reply({ok:false,error:'Select one stock ticker'},400);}
+  if(!askRange)return reply({ok:false,error:'Enter a valid contract ask range in cents'},400);
   const saved=await connection(env);if(!saved||saved.expires_at<=Date.now()+15000)return reply({ok:false,error:'Reconnect Robinhood before checking options'},409);
   let stage='snapshot_fetch';try{
    const response=await fetch(`https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/market-dashboard-today.json?v=${Date.now()}`,{cf:{cacheTtl:0},signal:AbortSignal.timeout(15000)});
    if(!response.ok||Number(response.headers.get('Content-Length'))>8000000)throw Error('Snapshot unavailable');
    stage='snapshot_read';const raw=await response.text();if(raw.length>8000000)throw Error('Snapshot too large');
    stage='snapshot_parse';const snapshot=JSON.parse(raw),stock=discoveryStock(snapshot,ticker);
-   if(!stock)return reply({ok:true,status:'STOCK_SETUP_UNVERIFIED',ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,reason:'Fresh qualified stock setup unavailable'});
+   if(!stock)return reply({ok:true,status:'STOCK_SETUP_UNVERIFIED',ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,ask_range:askRange,reason:'Fresh qualified stock setup unavailable'});
    stage='provider_client';const call=await marketClient(saved.access_token,['get_option_chains','get_option_instruments','get_option_quotes'],saved.expires_at);
-   stage='provider_discovery';const result=await discoverOptionWatch(stock,call);
+   stage='provider_discovery';const result=await discoverOptionWatch(stock,call,Date.now(),12,askRange);
    if(!discoveryStock(snapshot,ticker)||result.status==='VERIFIED_WATCH'&&Date.now()-Date.parse(result.best?.quote_updated_at)>60000)
-    return reply({ok:true,status:'STOCK_SETUP_UNVERIFIED',ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,reason:'Stock setup or quote expired during verification'});
-   return reply({ok:true,ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,stock_state:stock.execution_state,...result,limitation:'Best only when every near-ATM contract within 3% of the scan price in the nearest available expiration within seven calendar days has a verified quote and there are at most 20. More than 20 returns coverage unverified. WATCH is research, not an entry trigger. Greeks have no separate calculation clock; confirm in Robinhood before trading.'});
+    return reply({ok:true,status:'STOCK_SETUP_UNVERIFIED',ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,ask_range:askRange,reason:'Stock setup or quote expired during verification'});
+   return reply({ok:true,ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,ask_range:askRange,stock_state:stock.execution_state,...result,limitation:'Best only when every near-ATM contract within 3% of the scan price in the nearest available expiration within seven calendar days has a verified quote and there are at most 20. More than 20 returns coverage unverified. WATCH is research, not an entry trigger. Greeks have no separate calculation clock; confirm in Robinhood before trading.'});
   }catch{return reply({ok:false,status:'DISCOVERY_UNAVAILABLE',reason:`${stage} failed; no option verified`},503);}
  }
  if(path==='/private/plaid/robinhood/resolve'){
