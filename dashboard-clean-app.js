@@ -460,8 +460,8 @@ setupCleanLayout();
 if(PREVIEW){
  const controls=$('scan').closest('.controls');
  for(const id of ['scan','wave']){$(id).hidden=true;$(id).disabled=true;}
- const config=controls.querySelector('details');
- const link=config.querySelector('a');link.href=TEST_SCAN_ACTION;link.textContent='Run isolated scan in GitHub';controls.insertBefore(link,config);
+ const config=document.querySelector('.clean-scan-options');
+ const link=config?.querySelector('a');if(link){link.href=TEST_SCAN_ACTION;link.textContent='Run isolated scan in GitHub';controls.append(link);}
  const scanPanel=controls.closest('.scan-panel'),details=$('cleanScanDetails');
  const instruction=scanPanel.querySelector(':scope > p.smallnote')||details.querySelector(':scope > p.smallnote');
  if(instruction)instruction.textContent=PREVIEW_SCAN_NOTE;
