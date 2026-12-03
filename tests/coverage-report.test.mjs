@@ -60,3 +60,14 @@ test('full attempts need reconciled numeric status counts before coverage is com
  assert.equal(coverageReport({chains_attempted:10,chains_not_attempted:0,chain_status_counts:{SUCCESS:9,NO_EXPIRATION_TODAY:1}}).incomplete,false);
  for(const attempted of ['10',true,null])assert.equal(coverageReport({chains_attempted:attempted,chains_not_attempted:0,chain_status_counts:{SUCCESS:10}}).summary,'Option-chain coverage unknown.');
 });
+
+test('the board separates observed price matches from verified delta and all quality checks',()=>{
+ const missing=ask=>({ask,side:'call',delta:0,greeks_verified:false});
+ const rows=[{options:[missing(.09),missing(.10),missing(.30),missing(.70),{ask:1,side:'put',delta:-.4,delta_verified:true},missing(1.01),missing(null)]}];
+ assert.match(boardAvailability(rows,0,{ask_min:.10,ask_max:.30}),/^2 published asks match.*2 of 2 lack verified delta.*0 stocks/);
+ assert.match(boardAvailability(rows,0,{ask_min:.10,ask_max:1}),/^4 published asks match.*3 of 4 lack verified delta.*0 stocks/);
+ assert.match(boardAvailability(rows,1,{ask_min:1,ask_max:1}),/^1 published ask matches.*1 stock has/);
+ assert.doesNotMatch(boardAvailability(rows,1,{ask_min:1,ask_max:1}),/lack verified delta/);
+ assert.match(boardAvailability(rows,0,{ask_min:1.02,ask_max:2}),/^0 published asks match.*Missing chain coverage/);
+ assert.match(boardAvailability(rows,0,null),/^Enter a valid ask range/);
+});

@@ -38,12 +38,28 @@ export function sourceGaps(coverage = {}, candidates = []) {
   return [stock, chains, quality].filter(Boolean).join(' ');
 }
 
-export function boardAvailability(rows, matchingStocks) {
-  const prefix = `${rows.length} stock rows loaded · ${matchingStocks} stocks have contracts passing your current price and quality filters for this expiry.`;
+function hasVerifiedDelta(o) {
+  return (o.delta_verified ?? o.greeks_verified) === true && Number.isFinite(o.delta)
+    && ((o.side === 'call' && o.delta > 0 && o.delta <= 1) || (o.side === 'put' && o.delta < 0 && o.delta >= -1));
+}
+
+export function boardAvailability(rows, matchingStocks, askRange) {
   if (!rows.length) return 'No stock rows loaded in this snapshot. Contract availability is unknown.';
-  if (matchingStocks > 0) return prefix;
+  const prefix = `${rows.length} stock rows loaded · ${matchingStocks} ${matchingStocks===1?'stock has':'stocks have'} contracts passing your current price and quality filters for this expiry.`;
+  if (askRange === null) return 'Enter a valid ask range to see price matches for this expiry.';
   const options = rows.flatMap(row => row.options || []);
   if (!options.length) return prefix + ' No option contracts were returned for this expiry; missing or unchecked sources do not establish that no suitable contracts exist.';
-  const verified = options.filter(o => (o.delta_verified ?? o.greeks_verified) === true && Number.isFinite(o.delta) && ((o.side === 'call' && o.delta > 0 && o.delta <= 1) || (o.side === 'put' && o.delta < 0 && o.delta >= -1)));
-  return prefix + (verified.length ? ' Returned quotes do not pass all selected filters; inspect a stock’s contract details for reasons.' : ` None of the ${options.length} returned contracts has verified delta. Contract matching is blocked by missing provider data, not proof that no suitable contracts exist.`);
+  if (askRange !== undefined) {
+    const {ask_min:min, ask_max:max}=askRange;
+    if(!Number.isFinite(min)||!Number.isFinite(max)||min<0||max<min)return 'Enter a valid ask range to see price matches for this expiry.';
+    const priced=options.filter(o=>Number.isFinite(o.ask)&&o.ask>0&&o.ask>=min&&o.ask<=max);
+    const missing=priced.filter(o=>!hasVerifiedDelta(o)).length;
+    const label=priced.length===1?'published ask matches':'published asks match';
+    const price=`${priced.length} ${label} your range in the loaded snapshot for this expiry.`;
+    if(!priced.length)return price+' Missing chain coverage may hide other contracts.';
+    const delta=missing?` ${missing} of ${priced.length} ${missing===1?'lacks':'lack'} verified delta.`:'';
+    return price+delta+' '+prefix;
+  }
+  if (matchingStocks > 0) return prefix;
+  return prefix + (options.some(hasVerifiedDelta) ? ' Returned quotes do not pass all selected filters; inspect a stock’s contract details for reasons.' : ` None of the ${options.length} returned contracts has verified delta. Contract matching is blocked by missing provider data, not proof that no suitable contracts exist.`);
 }

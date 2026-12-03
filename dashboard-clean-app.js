@@ -1,6 +1,6 @@
 import {attachDashboardOptionQuotes} from './dashboard-option-quotes.js?v=20261203-ask-range';
 import {normalizeAskRange} from './contract-ask-range.js';
-import {coverageReport,coverageHeadline,sourceGaps,boardAvailability} from './coverage-report.js?v=20261201-sameday-coverage';
+import {coverageReport,coverageHeadline,sourceGaps,boardAvailability} from './coverage-report.js?v=20261203-price-count';
 import {attachTradeExitAssistant,purchaseRecordAction} from './trade-exit-assistant.js?v=20261119-qc';
 import {loadDashboardSnapshot} from './dashboard-delivery.js';
 import {entryReadiness,trendSummary,matchesTrend,quoteKey,observePremiums,premiumChange,positionEstimate,reentryProblem,positionAlerts,validPlan} from './trade-review.js?v=20261119-qc';
@@ -249,7 +249,7 @@ function render(){if(!data)return;
  const report=coverageReport(c);
  $('coverage').textContent=`${report.summary} ${report.incomplete?'Missed-candidate analysis is incomplete because chain coverage is missing or unverified. ':''}${sourceGaps(c,data.candidates||[])} Universe: ${data.universe_size??'unknown'} · ${c.chains_not_attempted??'unknown'} chains not yet attempted · ${Object.entries(c.chain_status_counts||{}).map(([a,b])=>a+': '+b).join(' · ')}. Broader discovery: ${Object.entries(data.discovery||{}).map(([a,b])=>a+' '+b.status).join(', ')}.`;
  const [min,max]=askBounds();$('filterNotice').textContent=(!Number.isFinite(min)||!Number.isFinite(max)||min<0||max<min)?'Enter a valid minimum and maximum ask in cents.':'';
- $('boardAvailability').textContent=boardAvailability(all,all.filter(x=>selectableContracts(x,min,max).length).length);
+ $('boardAvailability').textContent=boardAvailability(all,all.filter(x=>selectableContracts(x,min,max).length).length,currentAskRange());
  let rows=all.filter(x=>tickerMatches(x.ticker,$('tickerSearch').value)&&matchesState(x,dataDownloadFailed?{...data,generated_at:null}:data,$('state').value)&&($('direction').value==='ALL'||x.direction===$('direction').value)&&matchesTrend(x,$('trendPeriod').value,$('trendDirection').value,$('trendAlignment').value,dataDownloadFailed?{...data,generated_at:null}:data)&&($('catalyst').value==='ALL'||x.catalyst_level===$('catalyst').value)&&($('onlyContracts').value!=='contracts'||selectableContracts(x,min,max).length)&&($('onlyContracts').value!=='starred'||stars.includes(x.ticker)));
  const order={'CONFIRMED DELAYED':7,TRIGGERED:6,'SECOND-WAVE':5,WATCH:4,DECAYING:3,PASS:2,'STALE PRICE DATA':1,'STALE SCAN':1,'MARKET CLOSED':1,'DATA UNAVAILABLE':0};
  rows.sort((a,b)=>$('sort').value==='score'?(b.score||0)-(a.score||0):$('sort').value==='move'?Math.abs(b.move_5m||0)-Math.abs(a.move_5m||0):(order[recordedState(b)]||0)-(order[recordedState(a)]||0)||contractRank(b,min,max)-contractRank(a,min,max)||(b.score||0)-(a.score||0));
