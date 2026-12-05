@@ -26,7 +26,7 @@ ET = ZoneInfo("America/New_York")
 TICKERS = """
 HPE CALM NOC AAPL AMD AMZN AVGO BA BABA BAC COIN COST CRM CVNA CVX DIS DKNG GOOGL HOOD INTC IREN JPM
 LLY MARA META MSFT MU NFLX NKE NVDA ORCL PANW PLTR QCOM RBLX RKLB SMCI SMR SOFI TSLA TSM
-UAL UBER UNH WMT XOM XPEV AAL ABNB ADI ADP ADBE AEP AES AMAT ANET ANF APD ARM ASML AXON
+UAL UBER UNH WMT XOM XPEV AAL ABNB ADI ADP ADBE AEP AMAT ANET ANF APD ARM ASML AXON
 CARR CAT CCL CELH CFLT CMCSA COP CRWD DASH DDOG DE DECK DELL DOCU EA ENPH F FDX
 FTNT GE GEV GILD GIS GM GME GS HIMS IBM INOD ISRG JD JNJ KKR KO LULU LVS LYFT MCD
 MDLZ MELI MNST MRVL NET NIO NOW OXY PDD PEP PFE PG PINS PLUG PYPL RDDT RIVN ROKU
@@ -516,6 +516,8 @@ def enrich_options(x, result):
              options_quality='FULL_GREEKS' if any(o.get('greeks_verified') for o in zero) else 'CHAIN_ONLY' if zero else 'NONE')
 
 CORE_TICKERS=('SPY','QQQ','IWM','SMH','GLD','XLF')
+# AES stopped trading on the NYSE on 2026-12-02; ignore stale screener entries.
+INACTIVE_SCAN_TICKERS=frozenset(('AES',))
 # Provider routing is independent of membership in the core scan priority set.
 NASDAQ_ETF_TICKERS=frozenset(('SPY','QQQ','IWM','SMH','GLD','XLF','XLU','XLK','XLY'))
 
@@ -565,7 +567,8 @@ def scan_options(rows):
 def main():
     ERRORS.clear(); info=session_info(); scan_mode=os.getenv('SCAN_MODE','scheduled')
     discovered,discovery=discover_tickers()
-    universe=list(dict.fromkeys(TICKERS+list(CORE_TICKERS)+discovered))
+    universe=[t for t in dict.fromkeys(TICKERS+list(CORE_TICKERS)+discovered)
+              if t not in INACTIVE_SCAN_TICKERS]
     rows=[]
     with ThreadPoolExecutor(max_workers=10) as pool:
         for x in pool.map(scan_one,universe):
