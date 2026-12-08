@@ -10,10 +10,17 @@ function calendarDay(value){
 
 // Display-only fallback. Never write these rows to scanner eligibility, alerts,
 // the verified shortlist, or the trade journal.
-export function publicOptionSuggestions(row,data,min,max,now=Date.now()){
+export function publicOptionSuggestions(row,data,min,max,now=Date.now(),{allowHistorical=false}={}){
+ const generated=Date.parse(data?.generated_at),age=now-generated;
+ const reason=dataStatus(row,data,now);
+ // Only retain same-session research that was eligible when the packet arrived.
+ // A failed download clears generated_at and cannot reuse the old packet.
+ const historical=Boolean(reason&&allowHistorical&&['STALE PRICE DATA','STALE SCAN'].includes(reason.state)&&
+   age>=0&&age<=60*60000&&now<Date.parse(data.session_close_at)&&
+   !dataStatus(row,data,generated));
  const side=row?.direction==='UP'?'call':row?.direction==='DOWN'?'put':null;
  if(!side||!Number.isFinite(min)||!Number.isFinite(max)||min<0||max<min||
-    dataStatus(row,data,now)||row.bar_complete!==true||row.market_date!==data.market_date||
+    (reason&&!historical)||row.bar_complete!==true||row.market_date!==data.market_date||
     !['SUCCESS','EMPTY_UNVERIFIED'].includes(row.chain_status))return [];
  const [floor,ceiling]=expiryWindows[row.expiration_window||'today']||[-2,-1];
  const day=calendarDay(data.market_date),spot=finite(row.price);
@@ -37,7 +44,7 @@ export function publicOptionSuggestions(row,data,min,max,now=Date.now()){
    if(bid===null||ask===null||bid<=0||ask<bid||ask<min||ask>max||volume===null||volume<20)continue;
    const spread=ask-bid,relative=100*spread/((bid+ask)/2),distance=100*Math.abs(strike-spot)/spot;
    if(spread>.05+1e-9||relative>20+1e-9||distance>3+1e-9)continue;
-   ranked.push({option:o,key,relative,distance,bid,ask,volume,spread});
+   ranked.push({option:o,key,relative,distance,bid,ask,volume,spread,historical});
  }
  return ranked.sort((a,b)=>a.relative-b.relative||a.distance-b.distance||b.volume-a.volume||
    (row.prefer_low_theta?(thetaDecayPct(a.option)??Infinity)-(thetaDecayPct(b.option)??Infinity):0)||
