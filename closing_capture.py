@@ -40,30 +40,45 @@ def collect(data_dir='data', now=None, scan=None, market_date=None):
     info=capture_session(now, market_date)
     if not info:return {'status':'OUTSIDE_CLOSING_CAPTURE_WINDOW'}
     data=Path(data_dir)
-    source=json.loads((data/'market-dashboard.json').read_text()) if (data/'market-dashboard.json').exists() else {}
-    # A later manual after-hours run may have replaced the displayed dashboard.
-    # Recover only a recorded same-session intraday cohort, never its later knowledge.
-    choices=[source]
-    history=data/'scan-history.json'
-    if history.exists():
-        retained=json.loads(history.read_text())
-        if not isinstance(retained,list):raise ValueError('Invalid retained scan history')
-        choices.extend(retained)
-    for archive in sorted((data/'archive'/info['market_date']/'scans').glob('*.json.gz')):
-        with gzip.open(archive,'rt') as handle:choices.append(json.load(handle))
-    eligible=[row for row in choices if parse_time(row.get('generated_at')) is not None
-              and parse_time(info['open_at'])<=parse_time(row['generated_at'])<parse_time(info['close_at'])]
-    if not eligible:
-        return {'status':'NO_SAME_SESSION_SOURCE'}
-    source=max(eligible,key=lambda row:parse_time(row['generated_at']))
-    path=data/'closing-evidence'/(info['market_date']+'.json')
+    day=info['market_date']
+    path=data/'closing-evidence'/(day+'.json')
     prior=json.loads(path.read_text()) if path.exists() else None
     bucket=int(now.timestamp()//900)
-    if prior and (prior.get('status')=='FINAL_BARS_CAPTURED' or prior.get('attempt_bucket')==bucket):
-        return {'status':'ALREADY_CAPTURED','market_date':info['market_date'],
-                'prior_status':prior.get('status'),'final_bars':prior.get('final_bars'),
-                'expected':prior.get('expected'),'collected_at':prior.get('collected_at')}
-    tickers=list(dict.fromkeys(r['ticker'] for r in source.get('candidates',source.get('candidate_state',[])) if r.get('ticker')))
+    attempt_path=path.with_name(f'{day}-{bucket}.json')
+    duplicate=prior if prior and (prior.get('status')=='FINAL_BARS_CAPTURED' or prior.get('attempt_bucket')==bucket) else None
+    if duplicate is None and attempt_path.exists():
+        duplicate=json.loads(attempt_path.read_text())
+    if duplicate is not None:
+        return {'status':'ALREADY_CAPTURED','market_date':day,
+                'prior_status':duplicate['status'],'final_bars':duplicate['final_bars'],
+                'expected':duplicate['expected'],'collected_at':duplicate['collected_at']}
+    if prior is not None:
+        # Compare retries against the original universe, not a later scan's selection.
+        tickers=list(dict.fromkeys(row['ticker'] for row in prior['rows']))
+        if len(tickers)!=prior['expected']:
+            raise ValueError('Invalid saved closing cohort')
+        source_scan_id=prior['source_scan_id']
+        source_generated_at=prior['source_generated_at']
+    else:
+        source=json.loads((data/'market-dashboard.json').read_text()) if (data/'market-dashboard.json').exists() else {}
+        # A later manual after-hours run may have replaced the displayed dashboard.
+        # Recover only a recorded same-session intraday cohort, never its later knowledge.
+        choices=[source]
+        history=data/'scan-history.json'
+        if history.exists():
+            retained=json.loads(history.read_text())
+            if not isinstance(retained,list):raise ValueError('Invalid retained scan history')
+            choices.extend(retained)
+        for archive in sorted((data/'archive'/info['market_date']/'scans').glob('*.json.gz')):
+            with gzip.open(archive,'rt') as handle:choices.append(json.load(handle))
+        eligible=[row for row in choices if parse_time(row.get('generated_at')) is not None
+                  and parse_time(info['open_at'])<=parse_time(row['generated_at'])<parse_time(info['close_at'])]
+        if not eligible:
+            return {'status':'NO_SAME_SESSION_SOURCE'}
+        source=max(eligible,key=lambda row:parse_time(row['generated_at']))
+        tickers=list(dict.fromkeys(r['ticker'] for r in source.get('candidates',source.get('candidate_state',[])) if r.get('ticker')))
+        source_scan_id=source.get('scan_id')
+        source_generated_at=source['generated_at']
     if not tickers:raise ValueError('Empty closing source universe')
     if scan is None:
         from scanner import scan_one
@@ -76,7 +91,7 @@ def collect(data_dir='data', now=None, scan=None, market_date=None):
         except Exception:return {'ticker':ticker,'status':'SOURCE_UNAVAILABLE'}
         if not row:return {'ticker':ticker,'status':'SOURCE_UNAVAILABLE'}
         complete=parse_time(row.get('bar_end'))==parse_time(info['close_at'])
-        return {**{k:row[k] for k in FIELDS if k in row},'status':'FINAL_BAR_CAPTURED' if complete else 'FINAL_BAR_MISSING'}
+        return {**{k:row[k] for k in FIELDS if k in row},'ticker':ticker,'status':'FINAL_BAR_CAPTURED' if complete else 'FINAL_BAR_MISSING'}
     with ThreadPoolExecutor(max_workers=8) as pool:rows=list(pool.map(one,tickers))
     complete=sum(r['status']=='FINAL_BAR_CAPTURED' for r in rows)
     result={'format':'closing-research-evidence-v1','market_date':info['market_date'],
@@ -84,18 +99,30 @@ def collect(data_dir='data', now=None, scan=None, market_date=None):
             'evaluation_at':evaluation_at.isoformat(),
             'collection_mode':'ON_TIME' if on_time else 'LATE_RECOVERY',
             'minutes_after_close':round((now-parse_time(info['close_at'])).total_seconds()/60,2),
-            'source_scan_id':source.get('scan_id'),'source_generated_at':source['generated_at'],
+            'source_scan_id':source_scan_id,'source_generated_at':source_generated_at,
             'attempt_bucket':bucket,'status':'FINAL_BARS_CAPTURED' if complete==len(tickers) else 'INCOMPLETE',
             'expected':len(tickers),'final_bars':complete,'rows':rows,
             'ranking_effect':'NONE','execution':False,
             'limitations':'Collected after close from public research sources. No option fills, pre-entry availability or tradable return is inferred. Missing final bars remain missing. Late recovery can include provider revisions and does not prove original availability; evaluation_at selects the historical session, not the collection time.'}
     path.parent.mkdir(parents=True,exist_ok=True)
-    # Keep earlier attempts with their original availability times.
-    if prior:
-        attempt=path.parent/(info['market_date']+'-'+str(prior['attempt_bucket'])+'.json')
-        if not attempt.exists():attempt.write_text(json.dumps(prior,separators=(',',':'),allow_nan=False))
-    temporary=path.with_suffix('.tmp');temporary.write_text(json.dumps(result,separators=(',',':'),allow_nan=False));temporary.replace(path)
-    return {k:result[k] for k in ('status','market_date','expected','final_bars','collected_at')}
+    summary={k:result[k] for k in ('status','market_date','expected','final_bars','collected_at')}
+    if prior is not None:
+        # Never mix attempts or let a retry replace a known final bar with a missing one.
+        def final_tickers(capture):
+            return {row['ticker'] for row in capture['rows'] if row['status']=='FINAL_BAR_CAPTURED'}
+        if not final_tickers(result) > final_tickers(prior):
+            write_capture(attempt_path,result)
+            return {**summary,'canonical_updated':False,'canonical_final_bars':prior['final_bars']}
+        earlier=path.with_name(f"{day}-{prior['attempt_bucket']}.json")
+        if not earlier.exists():
+            write_capture(earlier,prior)
+    write_capture(path,result)
+    return {**summary,'canonical_updated':True}
+
+def write_capture(path,result):
+    temporary=path.with_suffix('.tmp')
+    temporary.write_text(json.dumps(result,separators=(',',':'),allow_nan=False))
+    temporary.replace(path)
 
 def report(result):
     print(json.dumps(result))
@@ -122,6 +149,8 @@ def main():
         report({'status':'COLLECTOR_ERROR','error_type':type(error).__name__})
         raise
     report(result)
+    if result['status']=='ALREADY_CAPTURED':
+        return int(result.get('prior_status')!='FINAL_BARS_CAPTURED')
     return int(result['status'] in ('INCOMPLETE','NO_SAME_SESSION_SOURCE'))
 
 if __name__=='__main__':raise SystemExit(main())

@@ -1,9 +1,10 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from closing_capture import closing_window,collect
+from closing_capture import closing_window,collect,main
 
 class ClosingCaptureTests(unittest.TestCase):
     def test_calendar_windows_cover_early_close_dst_and_holiday(self):
@@ -108,3 +109,53 @@ class ClosingCaptureTests(unittest.TestCase):
             self.assertEqual(later['status'],'ALREADY_CAPTURED')
             self.assertEqual(later['prior_status'],'FINAL_BARS_CAPTURED')
             self.assertEqual(path.read_bytes(),original)
+
+    def test_weaker_and_equal_retries_preserve_dated_file_and_attempt_clocks(self):
+        now=datetime.fromisoformat('2026-12-07T21:20:00+00:00')
+        close='2026-12-07T21:00:00Z'
+        with tempfile.TemporaryDirectory() as folder:
+            file=Path(folder,'market-dashboard.json')
+            file.write_text(json.dumps({'scan_id':'original','generated_at':'2026-12-07T20:50:00Z','candidates':[{'ticker':'A'},{'ticker':'B'}]}))
+            first=collect(folder,now,lambda t,n:{'ticker':t,'bar_end':close} if t=='A' else None)
+            dated=Path(folder,'closing-evidence','2026-12-07.json')
+            original=dated.read_bytes()
+            # A later upstream snapshot has a different universe. Retries keep the original one.
+            file.write_text(json.dumps({'scan_id':'different','generated_at':'2026-12-07T20:55:00Z','candidates':[{'ticker':'C'}]}))
+            for hours,winning_symbol in [(4,None),(5,'B')]:
+                with self.subTest(hours=hours):
+                    later=now+timedelta(hours=hours)
+                    calls=[]
+                    def scan(t,n):
+                        calls.append(t)
+                        return {'ticker':t,'bar_end':close} if t==winning_symbol else None
+                    result=collect(folder,later,scan)
+                    self.assertCountEqual(calls,['A','B'])
+                    self.assertEqual(result['status'],'INCOMPLETE')
+                    self.assertFalse(result['canonical_updated'])
+                    self.assertEqual(result['canonical_final_bars'],first['final_bars'])
+                    self.assertEqual(dated.read_bytes(),original)
+                    attempt=dated.with_name(f'2026-12-07-{int(later.timestamp()//900)}.json')
+                    saved=json.loads(attempt.read_text())
+                    self.assertEqual(saved['collected_at'],later.isoformat())
+                    self.assertEqual(saved['source_scan_id'],'original')
+                    result=collect(folder,later+timedelta(minutes=1),lambda *a:self.fail('duplicate fetch'))
+                    self.assertEqual(result['status'],'ALREADY_CAPTURED')
+                    self.assertEqual(result['prior_status'],'INCOMPLETE')
+            improved=collect(folder,now+timedelta(hours=6),lambda t,n:{'ticker':t,'bar_end':close})
+            self.assertEqual(improved['status'],'FINAL_BARS_CAPTURED')
+            self.assertTrue(improved['canonical_updated'])
+            self.assertEqual(json.loads(dated.read_text())['source_scan_id'],'original')
+            archived=dated.with_name(f'2026-12-07-{int(now.timestamp()//900)}.json')
+            self.assertEqual(archived.read_bytes(),original)
+
+    def test_cli_does_not_mark_saved_incomplete_attempt_successful(self):
+        for status,prior,expected in [('ALREADY_CAPTURED','INCOMPLETE',1),
+                                      ('ALREADY_CAPTURED','FINAL_BARS_CAPTURED',0),
+                                      ('INCOMPLETE',None,1),
+                                      ('FINAL_BARS_CAPTURED',None,0)]:
+            with self.subTest(status=status,prior=prior):
+                with patch('sys.argv',['closing_capture.py']), patch.dict('os.environ',{},clear=True), \
+                        patch('closing_capture.collect',return_value={'status':status,'prior_status':prior}), \
+                        patch('closing_capture.report') as report:
+                    self.assertEqual(main(),expected)
+                    self.assertEqual(report.call_args.args[0]['status'],status)
