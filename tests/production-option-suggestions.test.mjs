@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {publicOptionSuggestions} from '../production-option-suggestions.js';
+import {publicOptionSuggestions,topContractReview} from '../production-option-suggestions.js';
 import {contractShortlist} from '../dashboard-logic.js';
 const now=Date.parse('2026-12-08T16:19:30Z');
 const data={generated_at:'2026-12-08T16:19:28Z',market_date:'2026-12-08',market_session:'OPEN',session_open_at:'2026-12-08T14:30:00Z',session_close_at:'2026-12-08T21:00:00Z'};
@@ -44,4 +44,17 @@ test('historical display only retains same-session candidates that were valid wh
  assert.equal(apply({...data,session_close_at:'2026-12-08T16:21:00Z'}).length,0);
  assert.equal(apply({...data,generated_at:'2026-12-08T16:30:00Z'},now+20*60000).length,0);
  assert.equal(apply({...data,generated_at:null}).length,0);
+});
+
+test('production chooses one low-friction side match while keeping trigger and quote verification distinct',()=>{
+ const tight={...option,strike:101,bid:.29,volume:40};
+ const picks=run({options:[option,tight]});
+ const a=topContractReview({...row,setup_qualified:true,execution_state:'TRIGGERED'},data,[],picks,now);
+ assert.equal(a.option,tight);assert.equal(a.triggered,true);assert.equal(a.publicOnly,true);
+ assert.equal(topContractReview({...row,setup_qualified:false,execution_state:'TRIGGERED'},data,[],picks,now).triggered,false);
+ assert.equal(topContractReview(row,data,[],picks,now+15*60000),null);
+ assert.equal(topContractReview(row,data,[],picks.map(p=>({...p,historical:true})),now),null);
+ assert.equal(topContractReview({...row,direction:'DOWN'},data,[],picks,now),null);
+ assert.equal(topContractReview(row,data,[{option,label:'PRIMARY WATCH'}],picks,now).publicOnly,false);
+ assert.equal(topContractReview(row,data,[{option,label:'HISTORICAL MATCH'}],picks,now).option,tight);
 });
