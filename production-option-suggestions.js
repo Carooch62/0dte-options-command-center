@@ -68,8 +68,8 @@ export function topContractReview(row,data,strictPicks,publicPicks,now=Date.now(
     volume:finite(o.volume)??0,key:[o.expiry,o.side,strike].join('|')}];
  });
  const usable=rows(strictPicks,false);
- const collected=usable.length?usable:rows(publicPicks,true);
- const winner=collected.sort((x,y)=>x.relative-y.relative||x.spread-y.spread||
+ // Preserve the exact same first delta-screened contract used by purchase-recording UI.
+ const winner=usable[0]??rows(publicPicks,true).sort((x,y)=>x.relative-y.relative||x.spread-y.spread||
    x.distance-y.distance||y.volume-x.volume||x.ask-y.ask||x.key.localeCompare(y.key))[0];
  if(!winner)return null;
  return {...winner,triggered:row.setup_qualified===true&&

@@ -56,5 +56,6 @@ test('production chooses one low-friction side match while keeping trigger and q
  assert.equal(topContractReview(row,data,[],picks.map(p=>({...p,historical:true})),now),null);
  assert.equal(topContractReview({...row,direction:'DOWN'},data,[],picks,now),null);
  assert.equal(topContractReview(row,data,[{option,label:'PRIMARY WATCH'}],picks,now).publicOnly,false);
+ assert.equal(topContractReview(row,data,[{option,label:'PRIMARY WATCH'},{option:tight,label:'BACKUP WATCH'}],picks,now).option,option);
  assert.equal(topContractReview(row,data,[{option,label:'HISTORICAL MATCH'}],picks,now).option,tight);
 });

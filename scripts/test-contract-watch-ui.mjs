@@ -95,7 +95,7 @@ try{
  assert.equal(await page.locator('#state').inputValue(),'ALL');
  assert.equal(await page.locator('#onlyContracts').inputValue(),'contracts');
  await page.locator('#board .contract-preview').getByText('TOP WATCH CONTRACT · NO QUALIFYING TRIGGER',{exact:true}).waitFor();
- assert.match(await page.locator('#board .contract-preview').innerText(),/profit odds not estimated/);
+ assert.match(await page.locator('#board .contract-preview').innerText(),/profit odds not estimated/i);
  await page.clock.fastForward(10*60000);
  await page.locator('#board .contract-preview').getByText('HISTORICAL SUGGESTION',{exact:true}).waitFor();
  assert.equal(await page.locator('#board [data-watch]').count(),0);
