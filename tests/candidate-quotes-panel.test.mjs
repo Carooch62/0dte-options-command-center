@@ -243,6 +243,8 @@ test('pending public delta cannot appear in verified-only results without fresh 
   await load(observations);
   assert.equal(h.get('rows').children.length,0);
  }
+ const disagreement=[book({delta:'.40',theta:'-.02'}),book({delta:'.41',theta:'-.02'})];
+ assert.equal(candidateQuotes(batch,disagreement)[0].status,'QUOTE_CHECK_PASSED','the automated book-only response stays unchanged');
  await load([book({delta:'.40',theta:'-.02'})]);
  assert.equal(h.get('rows').children.length,1);
  assert.match(h.get('rows').children[0].children[5].textContent,/Not evaluated/);

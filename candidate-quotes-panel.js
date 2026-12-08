@@ -74,7 +74,7 @@ function render(){
  // Read the live disclosure state before rebuilding; toggle events may be queued behind an age tick.
  for(const detail of $('rows').querySelectorAll?.('details[data-contract]')||[]){const key=detail.getAttribute('data-contract');if(detail.open)openQuoteDetails.add(key);else openQuoteDetails.delete(key);}
  $('rows').replaceChildren();if(!scanner){$('refresh').disabled=true;$('quote-summary').textContent='No quotes checked.';renderWorkflow([]);return [];}
- const rows=candidateQuotes(scanner,observations);
+ const rows=candidateQuotes(scanner,observations,Date.now(),{manualGreeks:true});
  const within=rows.filter(r=>r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='WITHIN_LIMIT').length,above=rows.filter(r=>r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='ABOVE_LIMIT').length;
  const verified=rows.filter(r=>r.greeks_status==='GREEKS_CHECK_PASSED'&&r.premium_status==='WITHIN_LIMIT').length;
  $('quote-summary').textContent=`${within} fresh quotes within $0.30 · ${above} fresh quotes above limit · ${rows.length-within-above} unverified or requires recheck. ${verified} within budget with fresh broker delta and theta. Quote checks are not setup eligibility or trade recommendations.`;
