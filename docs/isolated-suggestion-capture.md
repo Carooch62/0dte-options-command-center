@@ -1,0 +1,31 @@
+# Isolated suggestion outcome capture
+
+Tools for the **test** workstream only. Do not use outputs as orders, fills, a suggestion leaderboard, or proof of five qualifying sessions. No network calls, automatic polling or writes to the dashboard. Quote files and outputs stay private, outside the repository. The isolated private quote panel can export the exact research row it displayed after loading a matching isolated scan and importing a current quote-only file. This is the top row of the bounded private test batch, not the production dashboard fallback or its $0.10–$1.00 display range. Do not hand-label a historical replay as a display observation.
+
+## Record the inputs before the outcome
+
+Use **Export displayed test suggestion** on the isolated private quote panel when enabled. The button requires the exact deployment SHA embedded by the test workflow, a matching OPEN scan from a single immutable packet, original completed stock bar evidence, a qualifying current trigger, and a fresh sized exact quote with a known broker deadline. It writes a private local JSON file; there is no automatic upload or broker request. Imported scanner files and restored sessions alone cannot arm the button; reload the matching hosted batch. The test handoff contains the displayed winner, not a reconstruction from a later screenshot:
+
+- `display.cohort`: `ISOLATED_DISPLAY` only for a prospective isolated render; otherwise `PINNED_REPLAY`. Replays never enter the benchmark.
+- `display.scan_id`, `scan_revision` (immutable public test-data commit), `build_sha` (40-character deployed or pinned revision), `rank_version`, `generated_at`, `bar_end`, `rendered_at`, and `session: {date,open_at,close_at}` (exchange session and original clocks). The scan and completed bar must be no older than eight minutes at the render. The real test freeze must be performed within 60 seconds of render; this is not a backfill tool.
+- `display.bar_complete`, `setup_qualified`, `stock_state`, and `direction` from the matched scanner row. Only qualified `TRIGGERED` or `CONFIRMED` pass this research route. A production top card can exist for other states; do not count those here.
+- `display.rank` (1), `display_label` (`DELTA_SCREENED` or `UNVERIFIED_SUGGESTION`), `displayed_ask`, and `contract: {ticker,expiry,side,strike}`. Rank for this handoff is first in the bounded isolated private batch. It is not the production card rank.
+- `display.filters: {ask_min,ask_max,expiry_window,theta_limit_pct,prefer_low_theta}`. The isolated private ranker uses $0.10–$0.30 and the full 0–14 DTE research window; record that exact policy. Do not relabel it as the production interactive range.
+- Top-level `quote`: if available, the exact single passing entry observation from the existing isolated `quote-evidence.js` export. It needs original provider and receipt clocks, a passing read-only Robinhood book, verified standard multiplier and displayed ask depth. The original public display ask remains separate. No entry evidence is still a useful record, but no benchmark is emitted.
+- Top-level `trade_by`: manually supplied authoritative broker decision/exit deadline for **that exact contract**; missing fails closed. `future_sessions` (optional) are the next up to five consecutive trading sessions from a trusted exchange calendar, in order. The utility validates shape and order, not that the caller has not skipped a day. Early closures must use the actual contract/session bounds. `round_trip_fees_per_contract` is optional; if unknown, omit or use null. Do not guess fees, sizes, timestamps, or contract settlement.
+
+## Run privately
+
+```sh
+umask 077
+node scripts/capture-suggestion-evidence.mjs freeze /private/handoff.json > /private/frozen.json
+node scripts/capture-suggestion-evidence.mjs checkpoints /private/frozen.json /private/quote-export.json > /private/outcomes.json
+```
+
+Use local private paths and avoid public CI or action logs for real inputs. Only the benchmark-shaped object is intended as an input row for the separate offline profit comparison in draft PR #200. An export digest detects accidental edits to the frozen record; it is not a signature or proof that a display occurred.
+
+5/10/15-minute windows require both original provider time and receipt in the minute beginning at the checkpoint. Close references use the final minute before each known close, never after expiry, the broker deadline or the declared evaluation time. The fifth trading-session close is replaced by earlier expiry where an eligible observation window exists. For 0DTE, no later session is added. A missed, conflicting, out-of-window or undersized quote stays missing. The first eligible receipt is selected without regard to its price. No midpoint, official close, assumed fill, or after-the-fact reconstruction is used for an executable bid.
+
+This draft has a browser-to-CLI fixture test. Before live acceptance, check one genuine in-session test trigger with an imported qualifying quote, freeze it within one minute of export, and manually capture the exact subsequent bids without backfill. The exporter does not guess fees or future exchange sessions; add authoritative values privately before the freeze if available. Actual production display evidence and a prospective holdout remain separate work.
+
+The preview-only packet route resolves the public isolated branch once, then reads health and candidates from that exact commit. It refuses older, mismatched, closed or unavailable packets rather than splicing data across revisions. Prior observations remain in the test tab, but cannot arm an export unless a current pinned packet has been loaded there.

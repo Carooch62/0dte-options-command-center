@@ -29,12 +29,21 @@ jobs:
       - name: Keep test navigation on the isolated host
         run: |
           python - <<'PY'
+          import os, re
           from pathlib import Path
           old='https://0dte-options-command-center.h69htk56cq.workers.dev'
           new='https://0dte-options-command-center-test.h69htk56cq.workers.dev'
           pages_dashboard='https://carooch62.github.io/0dte-options-command-center/dashboard_liquid.html'
           production_data='https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/'
           test_data='https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/test/post-20261119/data/'
+          sha=os.environ['GITHUB_SHA']
+          if not re.fullmatch(r'[a-f0-9]{40}',sha):
+              raise SystemExit('Missing exact test build revision')
+          panel=Path('public/candidate-quotes-panel.js')
+          source=panel.read_text()
+          if source.count('__ISOLATED_BUILD_SHA__')!=1:
+              raise SystemExit('Missing or duplicate isolated build stamp')
+          panel.write_text(source.replace('__ISOLATED_BUILD_SHA__',sha))
           for p in Path('public').iterdir():
               if p.suffix in ('.html','.js','.css'):
                   text=p.read_text()

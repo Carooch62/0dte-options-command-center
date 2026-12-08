@@ -42,7 +42,7 @@ export function projectCandidates(snapshot,{environment='production',source='mai
   if(selected.length>=20)break;
   if((perTicker.get(identity.ticker)||0)>=2)continue;
   perTicker.set(identity.ticker,(perTicker.get(identity.ticker)||0)+1);
-  selected.push({ticker:identity.ticker,options:[{contract_id:option.contract_id||`${identity.ticker} ${identity.strike} ${identity.side} ${identity.expiry}`,...identity,scanner_ask:ask,setup_context:{scan_id:snapshot.scan_id??null,bar_end:stock.bar_end??null,execution_state:stock.execution_state??null,setup_qualified:stock.setup_qualified===true,qualification_checks:Object.fromEntries(['current_session_data','direction_confirmed','momentum_confirmed','acceleration_confirmed','catalyst_confirmed'].map(k=>[k,stock.qualification_checks?.[k]===true])),qualification_reasons:(stock.qualification_reasons||[]).filter(v=>typeof v==='string').slice(0,5),direction:stock.direction??null,side:option.side,dte:option.dte,near_atm:option.near_atm===true,volume:num(option.volume)}}]});
+  selected.push({ticker:identity.ticker,options:[{contract_id:option.contract_id||`${identity.ticker} ${identity.strike} ${identity.side} ${identity.expiry}`,...identity,scanner_ask:ask,setup_context:{scan_id:snapshot.scan_id??null,bar_end:stock.bar_end??null,...(environment==='isolated_test'?{bar_complete:stock.bar_complete===true}:{}),execution_state:stock.execution_state??null,setup_qualified:stock.setup_qualified===true,qualification_checks:Object.fromEntries(['current_session_data','direction_confirmed','momentum_confirmed','acceleration_confirmed','catalyst_confirmed'].map(k=>[k,stock.qualification_checks?.[k]===true])),qualification_reasons:(stock.qualification_reasons||[]).filter(v=>typeof v==='string').slice(0,5),direction:stock.direction??null,side:option.side,dte:option.dte,near_atm:option.near_atm===true,volume:num(option.volume)}}]});
  }
  const coverage=snapshot.coverage?.chain_status_counts;
  const coverageKeys=['SUCCESS','EMPTY_UNVERIFIED','SOURCE_FAILURE'];
@@ -85,6 +85,33 @@ export function isolatedBatchLoader(read){
    const h=identity(health,now),b=identity(batch,now);
    observe(h);observe(b);
    if(same(h,b)&&same(b,latest))return batch;
+  }
+  throw Error('Test scan and quote batch do not match the latest published scan. Retry shortly; the loaded batch and observations were not replaced.');
+ };
+}
+// A single preview response ties both artifacts to the same immutable revision.
+export function isolatedPacketLoader(read, currentTime=Date.now){
+ let latest=null;
+ const key=x=>{
+  const at=Date.parse(x?.generated_at);
+  return /^test-[A-Za-z0-9_-]+$/.test(x?.scan_id||'')&&x.market_session==='OPEN'&&Number.isFinite(at)&&at<=currentTime()
+   ? {id:x.scan_id,at}:null;
+ };
+ return async function load(previous){
+  const prior=key(previous);
+  if(prior&&(!latest||prior.at>latest.at))latest=prior;
+  for(let attempt=0;attempt<2;attempt++){
+   try{
+    const packet=await read('/data/isolated-quote-packet.json');
+    if(packet?.format!=='isolated-quote-packet-v1'||!(/^[a-f0-9]{40}$/).test(packet.revision||''))continue;
+    const h=packet.health,b=validateBatch(packet.batch),a=key(h),k=key(b);
+    if(!a||!k||b.environment!=='isolated_test'||a.id!==k.id||a.at!==k.at||
+      latest&&(a.at<latest.at||a.at===latest.at&&a.id!==latest.id))continue;
+    const open=Date.parse(h.session_open_at),close=Date.parse(h.session_close_at);
+    if(!Number.isFinite(open)||!Number.isFinite(close)||!(open<=a.at&&a.at<close))continue;
+    latest=a;
+    return {...b,scan_revision:packet.revision,session_open_at:h.session_open_at,session_close_at:h.session_close_at};
+   }catch{/* Never fall back to two independently fetched branches. */}
   }
   throw Error('Test scan and quote batch do not match the latest published scan. Retry shortly; the loaded batch and observations were not replaced.');
  };

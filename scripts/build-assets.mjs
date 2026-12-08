@@ -48,6 +48,7 @@ const assets = [
   "candidate-quotes-panel.js",
   "private-setup-check.js",
   "private-contract-rank.js",
+  "isolated-suggestion-handoff.js",
   "quote-review-bridge.js",
   "quote-evidence.js",
   "quote-session.js",

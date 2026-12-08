@@ -7,6 +7,8 @@ import {handleShadowResearch} from './shadow-research.js';
 import {handlePlaid,scheduledPlaidSync} from './plaid-sync.js';
 import {handleWatchService,scheduledWatchCheck} from './watch-service.js';
 import {runWatchQuotePilot} from './watch-quote-pilot.js';
+import {createIsolatedPacketReader} from './isolated-quote-packet.js';
+const readIsolatedPacket=createIsolatedPacketReader((...args)=>fetch(...args));
 export async function runCoordinatedQuotePilot(env){
  if(env.ROBINHOOD_UNATTENDED_CONFIRMED!=='true')return {status:'support-confirmation-required'};
  if(!env.ROBINHOOD_COORDINATOR)return {status:'coordinator-required'};
@@ -141,6 +143,12 @@ export default {
   },
   async fetch(request,env) {
     const url=new URL(request.url);
+    if(url.pathname==='/data/isolated-quote-packet.json'){
+      if(env.APP_ENV!=='preview')return response({ok:false,error:'Not found'},404,request);
+      if(request.method!=='GET')return response({ok:false,error:'GET required'},405,request);
+      try{return response(await readIsolatedPacket(),200,request);}
+      catch{return response({ok:false,error:'Matching recent isolated packet unavailable'},503,request);}
+    }
     if(env.APP_ENV==='preview') {
       if(url.pathname.startsWith('/private/')||url.pathname==='/refresh')return response({ok:false,error:'Private connections and scan requests are disabled in branch previews.'},403,request);
       if(url.pathname==='/health')return response({ok:true,environment:'preview',private_connections:false,scan_requests:false},200,request);

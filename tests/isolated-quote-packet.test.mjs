@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createIsolatedPacketReader} from '../isolated-quote-packet.js';
+import worker from '../worker.js';
+const at=Date.parse('2026-12-09T15:05:00Z'), sha='a'.repeat(40);
+const iso=ms=>new Date(ms).toISOString();
+const head={ref:'refs/heads/test/post-20261119',object:{sha,type:'commit'}};
+const health={scan_id:'test-new',market_session:'OPEN',generated_at:iso(at-1000),session_open_at:iso(at-60000),session_close_at:iso(at+600000)};
+const batch={scan_id:health.scan_id,market_session:'OPEN',generated_at:health.generated_at,format:'candidate-identities-v1',selection_policy:'private-delta-handoff-v2',environment:'isolated_test',max_per_ticker:2,candidates:[],included_contracts:0,total_contracts:0,qualifying_contracts:0,omitted_contracts:0};
+function fixture({ref=head,h=health,b=batch,readTime=()=>at}={}){
+ const urls=[];
+ const read=createIsolatedPacketReader(async (url,options)=>{
+  urls.push(url);
+  assert.equal(options.headers.Authorization,undefined);
+  return Response.json(url.includes('/git/ref/')?ref:url.endsWith('/scan-health.json')?h:b);
+ },readTime);
+ return {read,urls};
+}
+test('resolves once and fetches health and batch from the same immutable commit',async()=>{
+ const f=fixture();
+ const out=await Promise.all([f.read(),f.read()]);
+ assert.deepEqual(out[0],out[1]);
+ assert.equal(out[0].revision,sha);assert.equal(out[0].batch.scan_id,'test-new');
+ assert.equal(f.urls.length,3);assert.ok(f.urls.slice(1).every(s=>s.includes('/'+sha+'/')));
+ await f.read();assert.equal(f.urls.length,3);
+});
+test('refuses invalid refs, mismatched source pair, non-open and stale artifacts',async()=>{
+ for(const row of [{ref:{...head,object:{...head.object,sha:'main'}}},{b:{...batch,scan_id:'test-other'}},
+  {b:{...batch,environment:'production'}},{h:{...health,market_session:'CLOSED'}},{readTime:()=>at+9*60000}]){
+  const f=fixture(row);await assert.rejects(f.read);const before=f.urls.length;
+  await assert.rejects(f.read);assert.equal(f.urls.length,before);
+ }
+});
+test('does not present expired cached data',async()=>{
+ let now=at;
+ const f=fixture({readTime:()=>now});await f.read();
+ now=at+9*60000;await assert.rejects(f.read,/Stale/);
+});
+test('endpoint is absent in production and never accepts post requests',async()=>{
+ const url='https://example.test/data/isolated-quote-packet.json';
+ assert.equal((await worker.fetch(new Request(url),{})).status,404);
+ assert.equal((await worker.fetch(new Request(url,{method:'POST'}),{APP_ENV:'preview'})).status,405);
+});

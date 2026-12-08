@@ -4,33 +4,44 @@ import {readFile} from 'node:fs/promises';
 import {candidateQuotes} from '../candidate-quotes.js';
 import {privateSetupCheck,qualificationNextAction} from '../private-setup-check.js';
 import {bestVerifiedContract} from '../private-contract-rank.js';
+import {makeSuggestionHandoff} from '../isolated-suggestion-handoff.js';
+import {freezeSuggestion} from '../scripts/suggestion-capture.mjs';
 import {validateRobinhoodPack} from '../robinhood-review.js';
-import {isolatedBatchLoader} from '../private-candidates.js';
+import {isolatedBatchLoader,isolatedPacketLoader} from '../private-candidates.js';
 import {quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming} from '../quote-evidence.js';
 import {SESSION_KEY,sessionPayload,restoreSession} from '../quote-session.js';
 import {quoteRequestTiming} from '../quote-timing.js';
 import {captureWindows,captureAction} from '../quote-evidence.js';
 import {requestJSON,safeRequestAttempts} from '../private-request.js';
 const source=(await readFile(new URL('../candidate-quotes-panel.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
-async function harness(responses=[],storage=new Map(),prime=true,consent=()=>true,preview=false){
- const nodes=new Map(),node=()=>({children:[],disabled:false,textContent:'',append(x){this.children.push(x);},replaceChildren(){this.children=[];}});
+async function harness(responses=[],storage=new Map(),prime=true,consent=()=>true,preview=false,build=null,time=null){
+ const nodes=new Map(),downloads=[]; const node=()=>({children:[],disabled:false,textContent:'',click(){downloads.at(-1).name=this.download;},append(x){this.children.push(x);},replaceChildren(){this.children=[];}});
  const get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);};let tick;
- const calls=[];const fetch=async(...args)=>{calls.push(args);return responses.shift();};
+ const HarnessDate=time===null?Date:class extends Date{constructor(...args){super(...(args.length?args:[time]));}static now(){return time;}};
+ const calls=[];const fetch=async(...args)=>{
+  calls.push(args);
+  if(args[0]!=='/data/isolated-quote-packet.json')return responses.shift();
+  const first=responses.shift(),second=responses.shift();
+  if(!first?.ok||!second?.ok)return Response.json({}, {status:503});
+  const health=await first.json(),batch=await second.json(), stamp=Date.parse(health.generated_at);
+  return Response.json({format:'isolated-quote-packet-v1',revision:'b'.repeat(40),health:{
+   session_open_at:new Date(stamp-30_000).toISOString(),session_close_at:new Date(stamp+180_000).toISOString(),...health},batch});
+ };
  const sessionStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
- new Function('document','fetch','setInterval','candidateQuotes','validateRobinhoodPack','isolatedBatchLoader','quoteGuidance','appendQuoteEvidence','quoteEvidenceInput','scannerFromEvidencePacket','validationTiming','SESSION_KEY','sessionPayload','restoreSession','sessionStorage','confirm','quoteRequestTiming','requestJSON','safeRequestAttempts','captureWindows','captureAction','privateSetupCheck','qualificationNextAction','bestVerifiedContract','location',source)({getElementById:get,createElement:node},fetch,fn=>tick=fn,candidateQuotes,validateRobinhoodPack,isolatedBatchLoader,quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,SESSION_KEY,sessionPayload,restoreSession,sessionStorage,consent,quoteRequestTiming,(url,options,ms)=>requestJSON(url,options,ms,fetch),safeRequestAttempts,captureWindows,captureAction,privateSetupCheck,qualificationNextAction,bestVerifiedContract,{hostname:preview?'0dte-options-command-center-test.h69htk56cq.workers.dev':'example.test'});
+ new Function('document','fetch','setInterval','candidateQuotes','validateRobinhoodPack','isolatedPacketLoader','quoteGuidance','appendQuoteEvidence','quoteEvidenceInput','scannerFromEvidencePacket','validationTiming','SESSION_KEY','sessionPayload','restoreSession','sessionStorage','confirm','quoteRequestTiming','requestJSON','safeRequestAttempts','captureWindows','captureAction','privateSetupCheck','qualificationNextAction','bestVerifiedContract','makeSuggestionHandoff','URL','setTimeout','Date','location',build?source.replace('__ISOLATED_BUILD_SHA__',build.build_sha):source)({getElementById:get,createElement:node},fetch,fn=>tick=fn,candidateQuotes,validateRobinhoodPack,reader=>isolatedPacketLoader(reader,()=>HarnessDate.now()),quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,SESSION_KEY,sessionPayload,restoreSession,sessionStorage,consent,quoteRequestTiming,(url,options,ms)=>requestJSON(url,options,ms,fetch),safeRequestAttempts,captureWindows,captureAction,privateSetupCheck,qualificationNextAction,bestVerifiedContract,makeSuggestionHandoff,{createObjectURL:blob=>{downloads.push({blob});return 'blob:mock';},revokeObjectURL(){}},()=>{},HarnessDate,{hostname:preview?'0dte-options-command-center-test.h69htk56cq.workers.dev':'example.test'});
  const load=async(id,data)=>get(id).onchange({target:{files:[{size:100,text:async()=>JSON.stringify(data)}]}});
  const id='bbdbf613-f3e0-4f68-9cc7-fc090ca84e24';const now=new Date().toISOString();
  if(prime){await load('scanner',{candidates:[{ticker:'SPY',options:[{strike:778,side:'call',expiry:'2026-10-12'}]}]});
  await load('research',{format:'robinhood-research-v1',retrieved_at:now,accounts:[],bars:[],observations:[{instrument:{id,chain_symbol:'SPY',strike_price:778,type:'call',expiration_date:'2026-10-12',trade_value_multiplier:100,state:'active',tradability:'tradable',sellout_datetime:'2099-01-01T00:00:00Z'},quote:{instrument_id:id,bid_price:'.80',ask_price:'.81',updated_at:now},received_at:now}]});
- }return {get,load,tick,calls,storage};
+ }return {get,load,tick,calls,storage,downloads};
 }
 const testHealth=({scan_id,generated_at,market_session})=>({scan_id,generated_at,market_session});
 const emptyTestBatch=(scan_id,generated_at)=>({format:'candidate-identities-v1',environment:'isolated_test',selection_policy:'private-delta-handoff-v2',generated_at,scan_id,market_session:'OPEN',max_per_ticker:2,candidates:[],included_contracts:0,total_contracts:0,qualifying_contracts:0,omitted_contracts:0});
 test('isolated panel retries a mixed feed without accepting a rollback',async()=>{
  const old=emptyTestBatch('test-old','2026-12-03T15:55:00Z'),fresh=emptyTestBatch('test-new','2026-12-03T16:00:00Z');
  const h=await harness([
-  Response.json(testHealth(fresh)),Response.json(old),Response.json(testHealth(old)),Response.json(old),
-  Response.json(testHealth(old)),Response.json(old),Response.json(testHealth(fresh)),Response.json(fresh),
+  Response.json(testHealth(fresh)),Response.json(old),Response.json({}, {status:503}),Response.json(old),
+  Response.json(testHealth(fresh)),Response.json(fresh),
   Response.json(testHealth(old)),Response.json(old),Response.json(testHealth(old)),Response.json(old),
  ],new Map(),false,()=>true,true);
  await h.get('load-test-batch').onclick();
@@ -42,7 +53,7 @@ test('isolated panel retries a mixed feed without accepting a rollback',async()=
  await h.get('load-test-batch').onclick();
  assert.match(h.get('status').textContent,/were not replaced/);
  assert.equal(h.storage.get(SESSION_KEY),retained);
- assert.equal(h.calls.length,12);
+ assert.equal(h.calls.length,5);
 });
 test('isolated loader rejects conflicting scan clocks and non-isolated batch',async()=>{
  const batch=emptyTestBatch('test-new','2026-12-03T16:00:00Z');
@@ -62,7 +73,7 @@ test('isolated test loads a bounded public batch and keeps private actions disab
  for(const id of ['load-current','resolve','refresh','capture-refresh'])assert.equal(h.get(id).hidden,true,id);
  assert.match(h.get('batch-intro').textContent,/public contract identities only/);
  await h.get('load-test-batch').onclick();
- assert.deepEqual(h.calls.map(x=>x[0]),['/data/scan-health.json','/data/candidate-quote-batch.json']);
+ assert.deepEqual(h.calls.map(x=>x[0]),['/data/isolated-quote-packet.json']);
  assert.match(h.get('batch-identity').textContent,/test-1/);
  assert.match(h.get('status').textContent,/Import a separate quote-only file/);
  for(const id of ['resolve','refresh','capture-refresh'])assert.equal(h.get(id).disabled,true,id);
@@ -88,7 +99,7 @@ test('isolated quote import records original provider clocks for followups witho
  assert.equal(saved.history[0].observed_at,now);
  assert.equal(saved.scanner.candidates[0].options[0].setup_context.setup_qualified,false);
  assert.equal(restoreSession(h.storage.get(SESSION_KEY)).scanner.candidates[0].options[0].setup_context.scan_id,'test-quote');
- assert.equal(h.calls.length,2);
+ assert.equal(h.calls.length,1);
  await h.load('research',pack);
  assert.equal(JSON.parse(h.storage.get(SESSION_KEY)).history.length,1);
 });
@@ -310,3 +321,41 @@ test('successful staging replacement clears captured history only after validati
 });
 
 
+
+test('isolated export matches the rendered winner and original receipt, omitting broker identity',async()=>{
+ const now=Date.parse('2026-12-09T15:05:05Z'),datetime=t=>new Date(t).toISOString();
+ const expiry='2026-12-09',open=Date.parse('2026-12-09T14:30:00Z'),close=Date.parse('2026-12-09T21:00:00Z');
+ const generated_at=datetime(now-3);
+ const ticker='SPY', contract_id=`SPY:${expiry}:call:778.0`, id='b0a5182b-f4b0-4541-be93-c9255cd1f81b';
+ const context={scan_id:'test-render',bar_end:generated_at,bar_complete:true,execution_state:'TRIGGERED',
+  setup_qualified:true,direction:'UP',side:'call',dte:0,near_atm:true,volume:40,
+  qualification_checks:{current_session_data:true,direction_confirmed:true,momentum_confirmed:true,catalyst_confirmed:true},qualification_reasons:[]};
+ const batch={...emptyTestBatch('test-render',generated_at),candidates:[{ticker,options:[{contract_id,strike:778,side:'call',expiry,scanner_ask:.20,setup_context:context}]}],included_contracts:1,total_contracts:1,qualifying_contracts:1};
+ const health={...testHealth(batch),session_open_at:datetime(open),session_close_at:datetime(close)};
+ const h=await harness([Response.json(health),Response.json(batch)],new Map(),false,()=>true,true,{environment:'isolated_test',build_sha:'a'.repeat(40)},now);
+ const button=h.get('export-test-suggestion');
+ await h.get('load-test-batch').onclick();
+ assert.equal(button.disabled,true);
+ const pack={format:'robinhood-research-v1',coverage_mode:'observations_only',retrieved_at:datetime(now),accounts:[],bars:[],
+  observations:[{instrument:{id,chain_symbol:ticker,strike_price:'778',type:'call',expiration_date:expiry,
+   trade_value_multiplier:'100',state:'active',tradability:'tradable',sellout_datetime:datetime(close-1000)},
+   quote:{instrument_id:id,bid_price:'.19',ask_price:'.205',ask_size:2,bid_size:1,updated_at:datetime(now-2),delta:'.40',theta:'-.01'},received_at:datetime(now)}]};
+ await h.load('research',pack);
+ assert.equal(button.disabled,false,h.get('status').textContent+' || '+h.get('quote-summary').textContent);
+ button.onclick();
+ assert.equal(h.downloads[0].name,'isolated-displayed-suggestion.json');
+ const output=await h.downloads[0].blob.text(), file=JSON.parse(output);
+ assert.equal(output.includes(id),false);
+ assert.match(h.get('quote-summary').textContent,/SPY:.*778\.0 · ask \$0\.20/);
+ assert.equal(file.display.displayed_ask,.20);assert.equal(file.quote.ask,.205);
+ assert.equal(file.quote.observed_at,datetime(now-2));assert.equal(file.quote.received_at,datetime(now));
+ assert.equal(file.display.filters.expiry_window,'0_14_research');assert.equal(file.display.scan_revision,'b'.repeat(40));
+ // The actual test exporter never guesses the fee schedule or future trading dates.
+ assert.equal(file.round_trip_fees_per_contract,null);assert.deepEqual(file.future_sessions,[]);
+ assert.ok(h.calls.every(r=>!r[0].startsWith('/private/')));
+ const frozen=freezeSuggestion(file,now);
+ assert.equal(frozen.entry_quote.ask,.205);
+ await h.load('scanner',batch);
+ await h.load('research',pack);
+ assert.equal(button.disabled,true);
+});
