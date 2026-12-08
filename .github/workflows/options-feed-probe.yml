@@ -1,0 +1,60 @@
+name: Options data entitlement check
+on:
+  push:
+    branches: ['scout/options-feed-probe-dec8']
+    paths: ['.github/workflows/options-feed-probe.yml']
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check read-only data access (aggregate counts only)
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, math, os, sys
+          from datetime import datetime, timezone
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+          from zoneinfo import ZoneInfo
+
+          key, secret = os.getenv("APCA_API_KEY_ID"), os.getenv("APCA_API_SECRET_KEY")
+          if not key or not secret:
+              sys.exit("Existing Alpaca credentials unavailable to this run.")
+          now = datetime.now(timezone.utc)
+          today = now.astimezone(ZoneInfo("America/New_York")).date().isoformat()
+          for source in ("opra", "indicative"):
+              query = urlencode({"feed": source, "expiration_date": today, "limit": 100})
+              request = Request("https://data.alpaca.markets/v1beta1/options/snapshots/SPY?" + query,
+                                headers={"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret})
+              try:
+                  with urlopen(request, timeout=12) as result:
+                      body = json.load(result)
+                  received = datetime.now(timezone.utc)
+                  counts = {"count": 0, "delta_theta_available": 0, "fresh_two_sided_book": 0,
+                            "fresh_book_with_delta_theta": 0}
+                  for row in (body.get("snapshots") or {}).values():
+                      counts["count"] += 1
+                      greeks, quote = row.get("greeks") or {}, row.get("latestQuote") or {}
+                      delta, theta = greeks.get("delta"), greeks.get("theta")
+                      good_greeks = (type(delta) in (int, float) and 0 < abs(delta) <= 1
+                                     and type(theta) in (int, float) and math.isfinite(theta))
+                      fresh_book = False
+                      try:
+                          age = (received - datetime.fromisoformat(quote["t"].replace("Z", "+00:00"))).total_seconds()
+                          fresh_book = -3 <= age <= 30 and 0 < quote["bp"] <= quote["ap"]
+                      except (KeyError, ValueError, TypeError):
+                          pass
+                      counts["delta_theta_available"] += good_greeks
+                      counts["fresh_two_sided_book"] += fresh_book
+                      counts["fresh_book_with_delta_theta"] += good_greeks and fresh_book
+                  print(json.dumps({"feed": source, "http_status": 200, **counts}))
+              except HTTPError as err:
+                  print(json.dumps({"feed": source, "http_status": err.code}))
+              except Exception as err:
+                  print(json.dumps({"feed": source, "error_type": type(err).__name__}))
+          PY
