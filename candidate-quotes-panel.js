@@ -1,5 +1,5 @@
 import {quoteOnlyResearchPack} from './quote-review-bridge.js';
-import {candidateQuotes} from './candidate-quotes.js';
+import {candidateQuotes} from './candidate-quotes.js?v=20261208-delta';
 import {validateRobinhoodPack} from './robinhood-review.js';
 import {quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,captureWindows,captureAction} from './quote-evidence.js?v=20261102-quote-bridge';
 import {SESSION_KEY,sessionPayload,restoreSession} from './quote-session.js?v=20261102-quote-bridge';
@@ -69,25 +69,27 @@ function render(){
  const timing=quoteRequestTiming(latest?.request_timing),seconds=value=>Number.isFinite(value)?(value/1000).toFixed(3)+' s':'Unknown';
  $('request-stages').textContent=`Setup: ${seconds(timing.setup_ms)} · Quote retrieval: ${seconds(timing.quote_ms)} · Whole Worker handler: ${seconds(timing.worker_ms)} · Browser request: ${seconds(timing.browser_ms)}. Setup ${timing.setup_reused===true?'reused':timing.setup_reused===false?'initialized':'reuse unknown'}.`;
  const generated=Date.parse(scanner?.generated_at),age=(Date.now()-generated)/60000;
- $('snapshot-info').textContent=scanner?`${scannerSource} · Generated: ${scanner.generated_at||'unknown'} · Age: ${Number.isFinite(age)&&age>=0?age.toFixed(1)+' minutes':'unknown'} · Coverage: ${scanner.included_contracts??'unknown'} included / ${scanner.total_contracts??'unknown'} total; ${scanner.omitted_contracts??'unknown'} omitted${scanner.research_rejected_contracts!==undefined?' · '+scanner.research_rejected_contracts+' price-only matches rejected by research screens':''}${scanner.scanned_contracts!==undefined?' · '+scanner.scanned_contracts+' identities examined; batch requires published research screens':''} · Snapshot freshness is separate from quote freshness.`:'No scanner snapshot loaded.';
+ $('snapshot-info').textContent=scanner?`${scannerSource} · Generated: ${scanner.generated_at||'unknown'} · Age: ${Number.isFinite(age)&&age>=0?age.toFixed(1)+' minutes':'unknown'} · Coverage: ${scanner.included_contracts??'unknown'} included / ${scanner.total_contracts??'unknown'} total; ${scanner.omitted_contracts??'unknown'} omitted${scanner.research_rejected_contracts!==undefined?' · '+scanner.research_rejected_contracts+' price-only matches rejected by research screens':''}${scanner.scanned_contracts!==undefined?' · '+scanner.scanned_contracts+' identities examined; missing public delta is pending broker review, not a pass':''} · Snapshot freshness is separate from quote freshness.`:'No scanner snapshot loaded.';
  $('scanner').disabled=busy;$('research').disabled=busy;
  // Read the live disclosure state before rebuilding; toggle events may be queued behind an age tick.
  for(const detail of $('rows').querySelectorAll?.('details[data-contract]')||[]){const key=detail.getAttribute('data-contract');if(detail.open)openQuoteDetails.add(key);else openQuoteDetails.delete(key);}
  $('rows').replaceChildren();if(!scanner){$('refresh').disabled=true;$('quote-summary').textContent='No quotes checked.';renderWorkflow([]);return [];}
  const rows=candidateQuotes(scanner,observations);
  const within=rows.filter(r=>r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='WITHIN_LIMIT').length,above=rows.filter(r=>r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='ABOVE_LIMIT').length;
- $('quote-summary').textContent=`${within} fresh quotes within $0.30 · ${above} fresh quotes above limit · ${rows.length-within-above} unverified or requires recheck. Quote checks are not setup eligibility or trade recommendations.`;
+ const verified=rows.filter(r=>r.greeks_status==='GREEKS_CHECK_PASSED'&&r.premium_status==='WITHIN_LIMIT').length;
+ $('quote-summary').textContent=`${within} fresh quotes within $0.30 · ${above} fresh quotes above limit · ${rows.length-within-above} unverified or requires recheck. ${verified} within budget with fresh broker delta and theta. Quote checks are not setup eligibility or trade recommendations.`;
 
- for(const row of rows.filter(r=>!$('verified-only').checked||r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='WITHIN_LIMIT')){
+ for(const row of rows.filter(r=>!$('verified-only').checked||r.greeks_status==='GREEKS_CHECK_PASSED'&&r.premium_status==='WITHIN_LIMIT')){
  const tr=document.createElement('tr');
  const labels=['Contract','Bid / ask','Age (seconds)','$0.30 live ask','Quote check','Setup eligibility'];
- const values=[row.contract,row.bid===undefined?'Unknown':`${row.bid} / ${row.ask}`,Number.isFinite(row.age_seconds)?row.age_seconds.toFixed(1):'Unknown',row.premium_status==='WITHIN_LIMIT'?'Within $0.30':row.premium_status==='ABOVE_LIMIT'?'Above $0.30 · outside budget':'Unknown · quote check required',quoteGuidance(row),'Not evaluated · research screens only'];
+ const greekNote={DELTA_UNVERIFIED:'Broker delta missing or invalid.',DELTA_OUTSIDE_RANGE:'Broker delta outside 0.30–0.50.',THETA_UNVERIFIED:'Broker theta missing or invalid.',GREEKS_CHECK_PASSED:'Broker delta and theta received.'}[row.greeks_status];
+ const values=[row.contract,row.bid===undefined?'Unknown':`${row.bid} / ${row.ask}`,Number.isFinite(row.age_seconds)?row.age_seconds.toFixed(1):'Unknown',row.premium_status==='WITHIN_LIMIT'?'Within $0.30':row.premium_status==='ABOVE_LIMIT'?'Above $0.30 · outside budget':'Unknown · quote check required',(greekNote?quoteGuidance(row)+' '+greekNote:quoteGuidance(row)),'Not evaluated · research screens only'];
  for(const value of values){const td=document.createElement('td');td.textContent=value;td.setAttribute?.('data-label',labels[tr.children.length]);tr.append(td);}
  const details=document.createElement('details');details.className='quote-details';details.setAttribute?.('data-contract',row.contract);details.open=openQuoteDetails.has(row.contract);
  details.ontoggle=()=>{if(!details.isConnected)return;if(details.open)openQuoteDetails.add(row.contract);else openQuoteDetails.delete(row.contract);};
  const summary=document.createElement('summary');summary.textContent='Spread, cost & provider details';details.append(summary);
  const note=document.createElement('p'),number=v=>Number.isFinite(v)?String(v):'Unknown';
- note.textContent=`Spread: ${Number.isFinite(row.spread)?'$'+row.spread.toFixed(3):'Unknown'} / ${Number.isFinite(row.spread_pct)?row.spread_pct.toFixed(1)+'%':'Unknown'}. Standard contract ask cost: ${row.status==='QUOTE_CHECK_PASSED'&&row.metadata_multiplier===100?'$'+(row.ask*100).toFixed(2)+' before fees':'Unverified'}. Displayed bid / ask size: ${number(row.bid_size)} / ${number(row.ask_size)} contracts. Provider mark: ${number(row.mark_price)} (not an independent benchmark). Setup eligibility is not established by a quote or budget pass.`;
+ note.textContent=`Spread: ${Number.isFinite(row.spread)?'$'+row.spread.toFixed(3):'Unknown'} / ${Number.isFinite(row.spread_pct)?row.spread_pct.toFixed(1)+'%':'Unknown'}. Standard contract ask cost: ${row.status==='QUOTE_CHECK_PASSED'&&row.metadata_multiplier===100?'$'+(row.ask*100).toFixed(2)+' before fees':'Unverified'}. Displayed bid / ask size: ${number(row.bid_size)} / ${number(row.ask_size)} contracts. Provider mark: ${number(row.mark_price)} (not an independent benchmark). Broker delta: ${number(row.delta)} · theta: ${number(row.theta)}. The quote timestamp is not a separate Greek calculation timestamp. Setup eligibility is not established by a quote or budget pass.`;
  details.append(note);tr.children[0].append(details);$('rows').append(tr);
  }
  const matched=rows.some(r=>r.instrument_id);

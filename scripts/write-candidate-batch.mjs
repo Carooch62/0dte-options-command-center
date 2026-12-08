@@ -9,7 +9,8 @@ export async function writeCandidateBatch(directory='data'){
  const target=resolve(directory,'candidate-quote-batch.json'),temporary=target+'.tmp';
  try{
   const snapshot=JSON.parse(await readFile(resolve(directory,'market-dashboard.json'),'utf8'));
-  const batch=projectCandidates(snapshot),pilot=makeWatchQuoteSnapshot(snapshot);
+  // Pending delta is a manual review path only; the watch/alert batch keeps its existing rules.
+  const batch=projectCandidates(snapshot,{manualDeltaHandoff:true}),pilot=makeWatchQuoteSnapshot(snapshot);
   const pilotJson=JSON.stringify(pilot);if(Buffer.byteLength(pilotJson)>65536)throw Error('Pilot batch exceeds bounded loader');
   await writeFile(pilotTemporary,pilotJson);await rename(pilotTemporary,pilotTarget);
   await writeFile(temporary,JSON.stringify(batch));await rename(temporary,target);
