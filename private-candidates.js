@@ -62,7 +62,7 @@ export function validateBatch(s){
 }
 // Used by the isolated quote panel. Never replace its loaded cohort on a
 // mixed publication or accept a rollback after seeing a newer scan in this tab.
-export function isolatedBatchLoader(read, currentTime=Date.now){
+export function isolatedBatchLoader(read){
  let latest=null;
  const identity=(x,now)=>{
   const stamp=Date.parse(x?.generated_at);
@@ -74,22 +74,44 @@ export function isolatedBatchLoader(read, currentTime=Date.now){
   if(seen&&(!latest||seen.stamp>latest.stamp))latest=seen;
  }
  return async function load(previous){
-  observe(identity(previous,currentTime()));
+  observe(identity(previous,Date.now()));
   for(let attempt=0;attempt<2;attempt++){
    const probes=await Promise.allSettled([read('/data/scan-health.json'),read('/data/candidate-quote-batch.json')]);
-   const now=currentTime(),health=probes[0].status==='fulfilled'?probes[0].value:null;
+   const now=Date.now(),health=probes[0].status==='fulfilled'?probes[0].value:null;
    let batch=null;
    try{
     if(probes[1].status==='fulfilled'&&probes[1].value.environment==='isolated_test')batch=validateBatch(probes[1].value);
    }catch{/* malformed batch never advances the watermark */}
    const h=identity(health,now),b=identity(batch,now);
    observe(h);observe(b);
-   if(same(h,b)&&same(b,latest)){
-    const open=Date.parse(health.session_open_at),close=Date.parse(health.session_close_at);
-    return Number.isFinite(open)&&Number.isFinite(close)&&open<=b.stamp&&b.stamp<close
-     ? {...batch,session_open_at:health.session_open_at,session_close_at:health.session_close_at}
-     : batch;
-   }
+   if(same(h,b)&&same(b,latest))return batch;
+  }
+  throw Error('Test scan and quote batch do not match the latest published scan. Retry shortly; the loaded batch and observations were not replaced.');
+ };
+}
+// A single preview response ties both artifacts to the same immutable revision.
+export function isolatedPacketLoader(read, currentTime=Date.now){
+ let latest=null;
+ const key=x=>{
+  const at=Date.parse(x?.generated_at);
+  return /^test-[A-Za-z0-9_-]+$/.test(x?.scan_id||'')&&x.market_session==='OPEN'&&Number.isFinite(at)&&at<=currentTime()
+   ? {id:x.scan_id,at}:null;
+ };
+ return async function load(previous){
+  const prior=key(previous);
+  if(prior&&(!latest||prior.at>latest.at))latest=prior;
+  for(let attempt=0;attempt<2;attempt++){
+   try{
+    const packet=await read('/data/isolated-quote-packet.json');
+    if(packet?.format!=='isolated-quote-packet-v1'||!(/^[a-f0-9]{40}$/).test(packet.revision||''))continue;
+    const h=packet.health,b=validateBatch(packet.batch),a=key(h),k=key(b);
+    if(!a||!k||b.environment!=='isolated_test'||a.id!==k.id||a.at!==k.at||
+      latest&&(a.at<latest.at||a.at===latest.at&&a.id!==latest.id))continue;
+    const open=Date.parse(h.session_open_at),close=Date.parse(h.session_close_at);
+    if(!Number.isFinite(open)||!Number.isFinite(close)||!(open<=a.at&&a.at<close))continue;
+    latest=a;
+    return {...b,scan_revision:packet.revision,session_open_at:h.session_open_at,session_close_at:h.session_close_at};
+   }catch{/* Never fall back to two independently fetched branches. */}
   }
   throw Error('Test scan and quote batch do not match the latest published scan. Retry shortly; the loaded batch and observations were not replaced.');
  };

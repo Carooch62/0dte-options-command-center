@@ -72,6 +72,7 @@ export function freezeSuggestion(input, now = Date.now()) {
  const sessions=future.map(session);
  good(sessions.every((s,i)=>s.date>(i?sessions[i-1].date:stock.date)), 'Future sessions must be strictly consecutive in provided exchange calendar order');
  const scan_id=identifier(d.scan_id,/^[A-Za-z0-9_.:-]{1,80}$/,'Missing scan ID');
+ const scan_revision=d.scan_revision===undefined?null:identifier(d.scan_revision,/^[a-f0-9]{40}$/,'Invalid pinned scan revision');
  const build_sha=identifier(d.build_sha,/^[a-f0-9]{40}$/,'Missing immutable build revision');
  const rank_version=identifier(d.rank_version,/^[A-Za-z0-9_.:-]{1,64}$/,'Missing ranking version');
  const entry=book(q,c,at-MINUTE,Math.min(now,at+MINUTE,close-1),'entry');
@@ -92,7 +93,7 @@ export function freezeSuggestion(input, now = Date.now()) {
   const goal=clock(s.close_at), end=Math.min(goal,dateLimit-1), start=Math.max(goal-MINUTE,decision+1);
   if(start<=end) checkpoints.push({key,from:stamp(start),to:stamp(end)});
  }
- const record={format:'isolated-suggestion-capture-v1',cohort:d.cohort, scan_id, build_sha, rank_version,
+ const record={format:'isolated-suggestion-capture-v1',cohort:d.cohort, scan_id, scan_revision, build_sha, rank_version,
   generated_at:stamp(generated), bar_end:stamp(bar), rendered_at:stamp(at), frozen_at:stamp(now),
   market_date:stock.date, session_open_at:stock.open_at, session_close_at:stock.close_at,
   contract:c, contract_id:contractId(c), expiry:c.expiry, rank:1, display_label:d.display_label, stock_state:d.stock_state,

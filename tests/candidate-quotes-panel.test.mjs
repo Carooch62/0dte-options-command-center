@@ -7,7 +7,7 @@ import {bestVerifiedContract} from '../private-contract-rank.js';
 import {makeSuggestionHandoff} from '../isolated-suggestion-handoff.js';
 import {freezeSuggestion} from '../scripts/suggestion-capture.mjs';
 import {validateRobinhoodPack} from '../robinhood-review.js';
-import {isolatedBatchLoader} from '../private-candidates.js';
+import {isolatedBatchLoader,isolatedPacketLoader} from '../private-candidates.js';
 import {quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming} from '../quote-evidence.js';
 import {SESSION_KEY,sessionPayload,restoreSession} from '../quote-session.js';
 import {quoteRequestTiming} from '../quote-timing.js';
@@ -18,9 +18,17 @@ async function harness(responses=[],storage=new Map(),prime=true,consent=()=>tru
  const nodes=new Map(),downloads=[]; const node=()=>({children:[],disabled:false,textContent:'',click(){downloads.at(-1).name=this.download;},append(x){this.children.push(x);},replaceChildren(){this.children=[];}});
  const get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);};let tick;
  const HarnessDate=time===null?Date:class extends Date{constructor(...args){super(...(args.length?args:[time]));}static now(){return time;}};
- const calls=[];const fetch=async(...args)=>{calls.push(args);return responses.shift();};
+ const calls=[];const fetch=async(...args)=>{
+  calls.push(args);
+  if(args[0]!=='/data/isolated-quote-packet.json')return responses.shift();
+  const first=responses.shift(),second=responses.shift();
+  if(!first?.ok||!second?.ok)return Response.json({}, {status:503});
+  const health=await first.json(),batch=await second.json(), stamp=Date.parse(health.generated_at);
+  return Response.json({format:'isolated-quote-packet-v1',revision:'b'.repeat(40),health:{
+   session_open_at:new Date(stamp-30_000).toISOString(),session_close_at:new Date(stamp+180_000).toISOString(),...health},batch});
+ };
  const sessionStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
- new Function('document','fetch','setInterval','candidateQuotes','validateRobinhoodPack','isolatedBatchLoader','quoteGuidance','appendQuoteEvidence','quoteEvidenceInput','scannerFromEvidencePacket','validationTiming','SESSION_KEY','sessionPayload','restoreSession','sessionStorage','confirm','quoteRequestTiming','requestJSON','safeRequestAttempts','captureWindows','captureAction','privateSetupCheck','qualificationNextAction','bestVerifiedContract','makeSuggestionHandoff','URL','setTimeout','Date','location',build?source.replace('__ISOLATED_BUILD_SHA__',build.build_sha):source)({getElementById:get,createElement:node},fetch,fn=>tick=fn,candidateQuotes,validateRobinhoodPack,reader=>isolatedBatchLoader(reader,()=>HarnessDate.now()),quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,SESSION_KEY,sessionPayload,restoreSession,sessionStorage,consent,quoteRequestTiming,(url,options,ms)=>requestJSON(url,options,ms,fetch),safeRequestAttempts,captureWindows,captureAction,privateSetupCheck,qualificationNextAction,bestVerifiedContract,makeSuggestionHandoff,{createObjectURL:blob=>{downloads.push({blob});return 'blob:mock';},revokeObjectURL(){}},()=>{},HarnessDate,{hostname:preview?'0dte-options-command-center-test.h69htk56cq.workers.dev':'example.test'});
+ new Function('document','fetch','setInterval','candidateQuotes','validateRobinhoodPack','isolatedPacketLoader','quoteGuidance','appendQuoteEvidence','quoteEvidenceInput','scannerFromEvidencePacket','validationTiming','SESSION_KEY','sessionPayload','restoreSession','sessionStorage','confirm','quoteRequestTiming','requestJSON','safeRequestAttempts','captureWindows','captureAction','privateSetupCheck','qualificationNextAction','bestVerifiedContract','makeSuggestionHandoff','URL','setTimeout','Date','location',build?source.replace('__ISOLATED_BUILD_SHA__',build.build_sha):source)({getElementById:get,createElement:node},fetch,fn=>tick=fn,candidateQuotes,validateRobinhoodPack,reader=>isolatedPacketLoader(reader,()=>HarnessDate.now()),quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,SESSION_KEY,sessionPayload,restoreSession,sessionStorage,consent,quoteRequestTiming,(url,options,ms)=>requestJSON(url,options,ms,fetch),safeRequestAttempts,captureWindows,captureAction,privateSetupCheck,qualificationNextAction,bestVerifiedContract,makeSuggestionHandoff,{createObjectURL:blob=>{downloads.push({blob});return 'blob:mock';},revokeObjectURL(){}},()=>{},HarnessDate,{hostname:preview?'0dte-options-command-center-test.h69htk56cq.workers.dev':'example.test'});
  const load=async(id,data)=>get(id).onchange({target:{files:[{size:100,text:async()=>JSON.stringify(data)}]}});
  const id='bbdbf613-f3e0-4f68-9cc7-fc090ca84e24';const now=new Date().toISOString();
  if(prime){await load('scanner',{candidates:[{ticker:'SPY',options:[{strike:778,side:'call',expiry:'2026-10-12'}]}]});
@@ -32,8 +40,8 @@ const emptyTestBatch=(scan_id,generated_at)=>({format:'candidate-identities-v1',
 test('isolated panel retries a mixed feed without accepting a rollback',async()=>{
  const old=emptyTestBatch('test-old','2026-12-03T15:55:00Z'),fresh=emptyTestBatch('test-new','2026-12-03T16:00:00Z');
  const h=await harness([
-  Response.json(testHealth(fresh)),Response.json(old),Response.json(testHealth(old)),Response.json(old),
-  Response.json(testHealth(old)),Response.json(old),Response.json(testHealth(fresh)),Response.json(fresh),
+  Response.json(testHealth(fresh)),Response.json(old),Response.json({}, {status:503}),Response.json(old),
+  Response.json(testHealth(fresh)),Response.json(fresh),
   Response.json(testHealth(old)),Response.json(old),Response.json(testHealth(old)),Response.json(old),
  ],new Map(),false,()=>true,true);
  await h.get('load-test-batch').onclick();
@@ -45,7 +53,7 @@ test('isolated panel retries a mixed feed without accepting a rollback',async()=
  await h.get('load-test-batch').onclick();
  assert.match(h.get('status').textContent,/were not replaced/);
  assert.equal(h.storage.get(SESSION_KEY),retained);
- assert.equal(h.calls.length,12);
+ assert.equal(h.calls.length,5);
 });
 test('isolated loader rejects conflicting scan clocks and non-isolated batch',async()=>{
  const batch=emptyTestBatch('test-new','2026-12-03T16:00:00Z');
@@ -65,7 +73,7 @@ test('isolated test loads a bounded public batch and keeps private actions disab
  for(const id of ['load-current','resolve','refresh','capture-refresh'])assert.equal(h.get(id).hidden,true,id);
  assert.match(h.get('batch-intro').textContent,/public contract identities only/);
  await h.get('load-test-batch').onclick();
- assert.deepEqual(h.calls.map(x=>x[0]),['/data/scan-health.json','/data/candidate-quote-batch.json']);
+ assert.deepEqual(h.calls.map(x=>x[0]),['/data/isolated-quote-packet.json']);
  assert.match(h.get('batch-identity').textContent,/test-1/);
  assert.match(h.get('status').textContent,/Import a separate quote-only file/);
  for(const id of ['resolve','refresh','capture-refresh'])assert.equal(h.get(id).disabled,true,id);
@@ -91,7 +99,7 @@ test('isolated quote import records original provider clocks for followups witho
  assert.equal(saved.history[0].observed_at,now);
  assert.equal(saved.scanner.candidates[0].options[0].setup_context.setup_qualified,false);
  assert.equal(restoreSession(h.storage.get(SESSION_KEY)).scanner.candidates[0].options[0].setup_context.scan_id,'test-quote');
- assert.equal(h.calls.length,2);
+ assert.equal(h.calls.length,1);
  await h.load('research',pack);
  assert.equal(JSON.parse(h.storage.get(SESSION_KEY)).history.length,1);
 });
@@ -341,7 +349,7 @@ test('isolated export matches the rendered winner and original receipt, omitting
  assert.match(h.get('quote-summary').textContent,/SPY:.*778\.0 · ask \$0\.20/);
  assert.equal(file.display.displayed_ask,.20);assert.equal(file.quote.ask,.205);
  assert.equal(file.quote.observed_at,datetime(now-2));assert.equal(file.quote.received_at,datetime(now));
- assert.equal(file.display.filters.expiry_window,'0_14_research');
+ assert.equal(file.display.filters.expiry_window,'0_14_research');assert.equal(file.display.scan_revision,'b'.repeat(40));
  // The actual test exporter never guesses the fee schedule or future trading dates.
  assert.equal(file.round_trip_fees_per_contract,null);assert.deepEqual(file.future_sessions,[]);
  assert.ok(h.calls.every(r=>!r[0].startsWith('/private/')));

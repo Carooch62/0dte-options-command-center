@@ -6,7 +6,7 @@ export function makeSuggestionHandoff({batch,winner,context,observations,display
  const time=instant(renderedAt),generated=instant(batch?.generated_at),bar=instant(context?.bar_end);
  const open=instant(batch?.session_open_at),close=instant(batch?.session_close_at);
  if(build?.environment!=='isolated_test'||typeof build?.build_sha!=='string'||!(/^[a-f0-9]{40}$/).test(build.build_sha)||
-  batch?.environment!=='isolated_test'||batch?.market_session!=='OPEN'||!/^test-[A-Za-z0-9_-]+$/.test(batch?.scan_id||'')||
+  batch?.environment!=='isolated_test'||!(/^[a-f0-9]{40}$/).test(batch?.scan_revision||'')||batch?.market_session!=='OPEN'||!/^test-[A-Za-z0-9_-]+$/.test(batch?.scan_id||'')||
   context?.scan_id!==batch.scan_id||context?.setup_qualified!==true||context.bar_complete!==true||
   !['TRIGGERED','CONFIRMED'].includes(context.execution_state)||
   ![time,generated,bar,open,close].every(Number.isFinite)||!(open<=bar&&bar<=generated&&generated<=time&&time<close)||
@@ -30,7 +30,7 @@ export function makeSuggestionHandoff({batch,winner,context,observations,display
  const trade_by=exact[0].instrument.sellout_datetime;
  if(!(instant(trade_by)>time))return null;
  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(open));
- return {display:{cohort:'ISOLATED_DISPLAY',scan_id:batch.scan_id,build_sha:build.build_sha,rank_version:version,
+ return {display:{cohort:'ISOLATED_DISPLAY',scan_id:batch.scan_id,scan_revision:batch.scan_revision,build_sha:build.build_sha,rank_version:version,
   generated_at:batch.generated_at,bar_end:context.bar_end,rendered_at:renderedAt,session:{date,open_at:batch.session_open_at,close_at:batch.session_close_at},
   bar_complete:true,setup_qualified:true,stock_state:context.execution_state,direction:dir,rank:1,display_label:'DELTA_SCREENED',
   displayed_ask:displayAsk,contract:{ticker:x.ticker,expiry:x.expiry,side:x.side,strike:Number(x.strike)},

@@ -4,7 +4,7 @@ import {makeSuggestionHandoff} from './isolated-suggestion-handoff.js?v=20261208
 import {quoteOnlyResearchPack} from './quote-review-bridge.js';
 import {candidateQuotes} from './candidate-quotes.js?v=20261120-private-recovery';
 import {validateRobinhoodPack} from './robinhood-review.js';
-import {isolatedBatchLoader} from './private-candidates.js?v=20261208-suggestion-handoff';
+import {isolatedPacketLoader} from './private-candidates.js?v=20261208-suggestion-handoff';
 import {quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,captureWindows,captureAction} from './quote-evidence.js?v=20261201-on-time-window';
 import {SESSION_KEY,sessionPayload,restoreSession} from './quote-session.js?v=20261120-private-recovery';
 import {quoteRequestTiming} from './quote-timing.js';
@@ -18,7 +18,7 @@ function previewControls(){
  $('refresh-help').textContent='The isolated test page cannot fetch broker quotes. Import a new quote-only file for each observation.';
 }
 const failure=e=>e.message;
-const loadIsolatedBatch=isolatedBatchLoader(path=>requestJSON(path,{},8000));
+const loadIsolatedBatch=isolatedPacketLoader(path=>requestJSON(path,{},8000));
 const isolatedBuild={environment:'isolated_test',build_sha:'__ISOLATED_BUILD_SHA__'};
 let capturedTestBatch=null, displayedHandoff=null;
 const exportTestSuggestion=$('export-test-suggestion');
