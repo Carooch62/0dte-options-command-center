@@ -1,0 +1,22 @@
+name: Recover stalled scanner run
+on:
+  push:
+    branches: ['scout/recover-stalled-scan-dec8']
+    paths: ['.github/workflows/stalled-scan-recovery.yml']
+permissions:
+  actions: write
+jobs:
+  recover:
+    if: github.repository == 'Carooch62/0dte-options-command-center'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Cancel only the identified runnerless run
+        run: |
+          set -euo pipefail
+          run="repos/$GITHUB_REPOSITORY/actions/runs/47899488796"
+          gh api "$run" | jq -e '.status == "queued" and .head_branch == "main" and .path == ".github/workflows/market-scan.yml" and .created_at == "2026-12-07T19:11:50Z"' >/dev/null
+          gh api "$run/jobs" | jq -e '.total_count == 0 and (.jobs | length == 0)' >/dev/null
+          gh api --method POST "$run/force-cancel" --include
