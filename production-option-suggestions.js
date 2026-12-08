@@ -50,3 +50,28 @@ export function publicOptionSuggestions(row,data,min,max,now=Date.now(),{allowHi
    (row.prefer_low_theta?(thetaDecayPct(a.option)??Infinity)-(thetaDecayPct(b.option)??Infinity):0)||
    a.ask-b.ask||a.key.localeCompare(b.key)).slice(0,3);
 }
+
+// This is a quote-friction ranking, not a profit-probability model.
+// Both inputs are already filtered; historical display never feeds this pick.
+export function topContractReview(row,data,strictPicks,publicPicks,now=Date.now()){
+ if(!row||dataStatus(row,data,now))return null;
+ const side=row.direction==='UP'?'call':row.direction==='DOWN'?'put':null;
+ const spot=finite(row.price);
+ if(!side||spot===null||spot<=0)return null;
+ const rows=(picks,publicOnly)=>picks.flatMap(p=>{
+   const o=p?.option;
+   const bid=finite(o?.bid),ask=finite(o?.ask),strike=finite(o?.strike);
+   if(!o||o.side!==side||p.historical||/HISTOR|EXPIRED/.test(p.label||'')||
+     bid===null||ask===null||bid<=0||ask<bid||strike===null||strike<=0)return [];
+   return [{option:o,publicOnly,bid,ask,spread:ask-bid,
+    relative:200*(ask-bid)/(ask+bid),distance:Math.abs(strike-spot)/spot,
+    volume:finite(o.volume)??0,key:[o.expiry,o.side,strike].join('|')}];
+ });
+ const usable=rows(strictPicks,false);
+ // Preserve the exact same first delta-screened contract used by purchase-recording UI.
+ const winner=usable[0]??rows(publicPicks,true).sort((x,y)=>x.relative-y.relative||x.spread-y.spread||
+   x.distance-y.distance||y.volume-x.volume||x.ask-y.ask||x.key.localeCompare(y.key))[0];
+ if(!winner)return null;
+ return {...winner,triggered:row.setup_qualified===true&&
+   ['TRIGGERED','CONFIRMED','SECOND-WAVE'].includes(row.execution_state)};
+}
