@@ -62,10 +62,10 @@ export function freezeSuggestion(input, now = Date.now()) {
  good(d.rank===1 && ['DELTA_SCREENED','UNVERIFIED_SUGGESTION'].includes(d.display_label), 'Only a current top suggestion can be frozen');
  const f=d.filters;
  good(f && amount(f.ask_min) && amount(f.ask_max) && f.ask_min<=f.ask_max &&
-  ['today','week','two_weeks','month'].includes(f.expiry_window) &&
+  (['today','week','two_weeks','month'].includes(f.expiry_window) || (f.expiry_window==='0_14_research' && d.rank_version==='isolated-private-top-v1')) &&
   typeof f.prefer_low_theta === 'boolean' && (f.theta_limit_pct === null || amount(f.theta_limit_pct)), 'Missing display filters');
  const dte=(Date.parse(c.expiry)-Date.parse(stock.date))/86_400_000;
- const [lo,hi]={today:[0,0],week:[1,7],two_weeks:[8,14],month:[15,31]}[f.expiry_window];
+ const [lo,hi]={today:[0,0],week:[1,7],two_weeks:[8,14],month:[15,31],'0_14_research':[0,14]}[f.expiry_window];
  good(dte>=lo && dte<=hi && amount(d.displayed_ask) && d.displayed_ask>0 &&
   d.displayed_ask>=f.ask_min && d.displayed_ask<=f.ask_max, 'Displayed contract fails its recorded filters');
  good(Array.isArray(future) && future.length<=5, 'Supply up to five consecutive future exchange sessions');

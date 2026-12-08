@@ -42,7 +42,7 @@ export function projectCandidates(snapshot,{environment='production',source='mai
   if(selected.length>=20)break;
   if((perTicker.get(identity.ticker)||0)>=2)continue;
   perTicker.set(identity.ticker,(perTicker.get(identity.ticker)||0)+1);
-  selected.push({ticker:identity.ticker,options:[{contract_id:option.contract_id||`${identity.ticker} ${identity.strike} ${identity.side} ${identity.expiry}`,...identity,scanner_ask:ask,setup_context:{scan_id:snapshot.scan_id??null,bar_end:stock.bar_end??null,execution_state:stock.execution_state??null,setup_qualified:stock.setup_qualified===true,qualification_checks:Object.fromEntries(['current_session_data','direction_confirmed','momentum_confirmed','acceleration_confirmed','catalyst_confirmed'].map(k=>[k,stock.qualification_checks?.[k]===true])),qualification_reasons:(stock.qualification_reasons||[]).filter(v=>typeof v==='string').slice(0,5),direction:stock.direction??null,side:option.side,dte:option.dte,near_atm:option.near_atm===true,volume:num(option.volume)}}]});
+  selected.push({ticker:identity.ticker,options:[{contract_id:option.contract_id||`${identity.ticker} ${identity.strike} ${identity.side} ${identity.expiry}`,...identity,scanner_ask:ask,setup_context:{scan_id:snapshot.scan_id??null,bar_end:stock.bar_end??null,...(environment==='isolated_test'?{bar_complete:stock.bar_complete===true}:{}),execution_state:stock.execution_state??null,setup_qualified:stock.setup_qualified===true,qualification_checks:Object.fromEntries(['current_session_data','direction_confirmed','momentum_confirmed','acceleration_confirmed','catalyst_confirmed'].map(k=>[k,stock.qualification_checks?.[k]===true])),qualification_reasons:(stock.qualification_reasons||[]).filter(v=>typeof v==='string').slice(0,5),direction:stock.direction??null,side:option.side,dte:option.dte,near_atm:option.near_atm===true,volume:num(option.volume)}}]});
  }
  const coverage=snapshot.coverage?.chain_status_counts;
  const coverageKeys=['SUCCESS','EMPTY_UNVERIFIED','SOURCE_FAILURE'];
@@ -62,7 +62,7 @@ export function validateBatch(s){
 }
 // Used by the isolated quote panel. Never replace its loaded cohort on a
 // mixed publication or accept a rollback after seeing a newer scan in this tab.
-export function isolatedBatchLoader(read){
+export function isolatedBatchLoader(read, currentTime=Date.now){
  let latest=null;
  const identity=(x,now)=>{
   const stamp=Date.parse(x?.generated_at);
@@ -74,17 +74,22 @@ export function isolatedBatchLoader(read){
   if(seen&&(!latest||seen.stamp>latest.stamp))latest=seen;
  }
  return async function load(previous){
-  observe(identity(previous,Date.now()));
+  observe(identity(previous,currentTime()));
   for(let attempt=0;attempt<2;attempt++){
    const probes=await Promise.allSettled([read('/data/scan-health.json'),read('/data/candidate-quote-batch.json')]);
-   const now=Date.now(),health=probes[0].status==='fulfilled'?probes[0].value:null;
+   const now=currentTime(),health=probes[0].status==='fulfilled'?probes[0].value:null;
    let batch=null;
    try{
     if(probes[1].status==='fulfilled'&&probes[1].value.environment==='isolated_test')batch=validateBatch(probes[1].value);
    }catch{/* malformed batch never advances the watermark */}
    const h=identity(health,now),b=identity(batch,now);
    observe(h);observe(b);
-   if(same(h,b)&&same(b,latest))return batch;
+   if(same(h,b)&&same(b,latest)){
+    const open=Date.parse(health.session_open_at),close=Date.parse(health.session_close_at);
+    return Number.isFinite(open)&&Number.isFinite(close)&&open<=b.stamp&&b.stamp<close
+     ? {...batch,session_open_at:health.session_open_at,session_close_at:health.session_close_at}
+     : batch;
+   }
   }
   throw Error('Test scan and quote batch do not match the latest published scan. Retry shortly; the loaded batch and observations were not replaced.');
  };

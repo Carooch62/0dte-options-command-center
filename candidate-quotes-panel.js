@@ -1,9 +1,10 @@
 import {privateSetupCheck,qualificationNextAction} from './private-setup-check.js?v=20261202-qualification-funnel';
 import {bestVerifiedContract} from './private-contract-rank.js';
+import {makeSuggestionHandoff} from './isolated-suggestion-handoff.js?v=20261208';
 import {quoteOnlyResearchPack} from './quote-review-bridge.js';
 import {candidateQuotes} from './candidate-quotes.js?v=20261120-private-recovery';
 import {validateRobinhoodPack} from './robinhood-review.js';
-import {isolatedBatchLoader} from './private-candidates.js?v=20261203-scan-consistency';
+import {isolatedBatchLoader} from './private-candidates.js?v=20261208-suggestion-handoff';
 import {quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,captureWindows,captureAction} from './quote-evidence.js?v=20261201-on-time-window';
 import {SESSION_KEY,sessionPayload,restoreSession} from './quote-session.js?v=20261120-private-recovery';
 import {quoteRequestTiming} from './quote-timing.js';
@@ -18,6 +19,20 @@ function previewControls(){
 }
 const failure=e=>e.message;
 const loadIsolatedBatch=isolatedBatchLoader(path=>requestJSON(path,{},8000));
+const isolatedBuild={environment:'isolated_test',build_sha:'__ISOLATED_BUILD_SHA__'};
+let capturedTestBatch=null, displayedHandoff=null;
+const exportTestSuggestion=$('export-test-suggestion');
+if(previewMode&&exportTestSuggestion){
+ exportTestSuggestion.hidden=false;
+ exportTestSuggestion.onclick=()=>{
+  const payload=displayedHandoff, at=Date.parse(payload?.display.rendered_at);
+  if(!payload||busy||Date.now()-at>1000||Date.now()<at||capturedTestBatch!==scanner)return;
+  const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob), a=document.createElement('a');
+  a.href=url;a.download='isolated-displayed-suggestion.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+ };
+}
+
 let attempts=[],retryPath=null,authorizationChecked=false;
 async function readPrivate(path,body){
  const operation=path.split('?')[0];
@@ -97,6 +112,7 @@ function renderQualification(rows,checks){
 }
 
 function render(){
+ displayedHandoff=null;if(exportTestSuggestion)exportTestSuggestion.disabled=true;
  $('load-test-batch').disabled=busy;
  $('session-info').textContent=recoveryMessage;$('clear-session').disabled=busy||!scanner&&!attempts.length;
  $('check-connection').disabled=busy;$('retry-request').disabled=busy||!retryPath;
@@ -134,8 +150,15 @@ function render(){
  const contexts=new Map(scanner.candidates.flatMap(c=>[...(c.options||[]),...Object.values(c.expiry_groups||{}).flatMap(g=>g?.options||[])].map(o=>[o.contract_id||`${c.ticker} ${o.strike} ${o.side} ${o.expiry}`,o.setup_context])));
  const checks=new Map(rows.map(row=>[row,privateSetupCheck(scanner,contexts.get(row.contract),row,now)]));
  renderQualification(rows,[...checks.values()]);
- const best=bestVerifiedContract(scanner,rows);
- $('quote-summary').textContent=`${within} fresh quotes within $0.10–$0.30 · ${below} below $0.10 · ${above} above $0.30 · ${rows.length-within-above-below} unverified or requires recheck. ${best?`Research watch in this ${rows.length}-contract batch: ${best.contract} · ask $${best.ask.toFixed(2)} · delta ${best.delta.toFixed(2)} · spread ${best.spread_pct.toFixed(1)}%. The ticker headline is relevant, but its directional catalyst and stock pattern are unverified. At the displayed ask, a later exit bid must reach at least $${best.ask.toFixed(2)} to break even before fees (current bid $${best.bid.toFixed(2)}). Profitability and remaining filters are unverified; refresh before any decision.`:'No contract in this batch has recent headline relevance, a stock trigger, and passing private quote, price and delta checks.'}`;
+ const best=bestVerifiedContract(scanner,rows,now);
+ const displayAsk=best?.ask.toFixed(2);
+ $('quote-summary').textContent=`${within} fresh quotes within $0.10–$0.30 · ${below} below $0.10 · ${above} above $0.30 · ${rows.length-within-above-below} unverified or requires recheck. ${best?`Research watch in this ${rows.length}-contract batch: ${best.contract} · ask $${displayAsk} · delta ${best.delta.toFixed(2)} · spread ${best.spread_pct.toFixed(1)}%. The ticker headline is relevant, but its directional catalyst and stock pattern are unverified. At the displayed ask, a later exit bid must reach at least $${best.ask.toFixed(2)} to break even before fees (current bid $${best.bid.toFixed(2)}). Profitability and remaining filters are unverified; refresh before any decision.`:'No contract in this batch has recent headline relevance, a stock trigger, and passing private quote, price and delta checks.'}`;
+
+ if(previewMode&&exportTestSuggestion&&!busy&&capturedTestBatch===scanner&&best){
+  displayedHandoff=makeSuggestionHandoff({batch:scanner,winner:best,context:contexts.get(best.contract),observations,
+   displayAsk:Number(displayAsk),build:isolatedBuild,renderedAt:new Date(now).toISOString()});
+  exportTestSuggestion.disabled=!displayedHandoff;
+ }
 
  for(const row of rows.filter(r=>!$('verified-only').checked||r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='WITHIN_LIMIT')){
  const tr=document.createElement('tr');
@@ -175,9 +198,9 @@ $('load-test-batch').onclick=async()=>{
  try{
   const prior=scannerSource.startsWith('ISOLATED TEST')?scanner:null;
   const batch=await loadIsolatedBatch(prior);
-  if(prior?.scan_id===batch.scan_id&&prior.generated_at===batch.generated_at){$('status').textContent='This matching test batch is already loaded. Existing quote observations were kept.';return;}
+  if(prior?.scan_id===batch.scan_id&&prior.generated_at===batch.generated_at){scanner=batch;capturedTestBatch=batch;$('status').textContent='This matching test batch is already loaded. Existing quote observations were kept.';return;}
   if(!mayReplace())return;
-  scanner=batch;observations=[];evidenceHistory=[];scannerSource='ISOLATED TEST · public research identities';persist();
+  scanner=batch;capturedTestBatch=batch;observations=[];evidenceHistory=[];scannerSource='ISOLATED TEST · public research identities';persist();
   $('status').textContent=`Loaded ${batch.included_contracts} test research contracts. Import a separate quote-only file to review exact broker evidence; live quote retrieval is disabled here.`;
  }catch(e){$('status').textContent='Test research batch unavailable: '+failure(e);}
  finally{busy=false;render();}
