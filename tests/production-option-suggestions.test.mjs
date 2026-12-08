@@ -35,3 +35,13 @@ test('conflicting duplicates are never ranked; exact duplicates count once',()=>
  assert.equal(run({options:[option,{...option}]}).length,1);
  assert.equal(run({options:[option,{...option,bid:.28}]}).length,0);
 });
+
+test('historical display only retains same-session candidates that were valid when published',()=>{
+ const apply=(packet,clock=now+10*60000)=>publicOptionSuggestions(row,packet,.1,.3,clock,{allowHistorical:true});
+ assert.equal(apply(data)[0].historical,true);
+ assert.equal(apply(data,now)[0].historical,false);
+ assert.equal(apply(data,now+61*60000).length,0);
+ assert.equal(apply({...data,session_close_at:'2026-12-08T16:21:00Z'}).length,0);
+ assert.equal(apply({...data,generated_at:'2026-12-08T16:30:00Z'},now+20*60000).length,0);
+ assert.equal(apply({...data,generated_at:null}).length,0);
+});

@@ -94,6 +94,8 @@ try{
  await page.locator('#board .contract-preview').getByText('UNVERIFIED SUGGESTION',{exact:true}).waitFor();
  assert.equal(await page.locator('#state').inputValue(),'ALL');
  assert.equal(await page.locator('#onlyContracts').inputValue(),'contracts');
+ await page.clock.fastForward(10*60000);
+ await page.locator('#board .contract-preview').getByText('HISTORICAL SUGGESTION',{exact:true}).waitFor();
  assert.equal(await page.locator('#board [data-watch]').count(),0);
  assert.equal(await page.locator('#board .purchase-action button').innerText(),'Record an option purchase');
  assert.deepEqual(errors,[]);
