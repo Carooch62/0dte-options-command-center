@@ -18,9 +18,8 @@ function fixture({ref=head,h=health,b=batch,readTime=()=>at}={}){
 }
 test('resolves once and fetches health and batch from the same immutable commit',async()=>{
  const f=fixture();
- const out=await Promise.all([f.read(),f.read()]);
- assert.deepEqual(out[0],out[1]);
- assert.equal(out[0].revision,sha);assert.equal(out[0].batch.scan_id,'test-new');
+ const out=await f.read();
+ assert.equal(out.revision,sha);assert.equal(out.batch.scan_id,'test-new');
  assert.equal(f.urls.length,3);assert.ok(f.urls.slice(1).every(s=>s.includes('/'+sha+'/')));
  await f.read();assert.equal(f.urls.length,3);
 });
@@ -40,4 +39,21 @@ test('endpoint is absent in production and never accepts post requests',async()=
  const url='https://example.test/data/isolated-quote-packet.json';
  assert.equal((await worker.fetch(new Request(url),{})).status,404);
  assert.equal((await worker.fetch(new Request(url,{method:'POST'}),{APP_ENV:'preview'})).status,405);
+});
+
+test('simultaneous reads own their fetches and reuse only settled packets',async()=>{
+ const f=fixture();
+ const [a,b]=await Promise.all([f.read(),f.read()]);
+ assert.deepEqual(a,b);assert.equal(f.urls.length,6);
+ await f.read();assert.equal(f.urls.length,6);
+});
+test('failure reason is stable on retries and never includes the underlying exception',async()=>{
+ let attempts=0;
+ const read=createIsolatedPacketReader(async()=>{attempts++;throw Error('internal URL or transport detail');},()=>at);
+ for(let i=0;i<2;i++)await assert.rejects(read,{code:'REF_READ',message:'Isolated packet unavailable'});
+ assert.equal(attempts,1);
+ const mismatch=fixture({b:{...batch,scan_id:'test-other'}});
+ await assert.rejects(mismatch.read,{code:'PAIR_INVALID'});
+ const stale=fixture({readTime:()=>at+9*60000});
+ await assert.rejects(stale.read,{code:'STALE'});
 });
