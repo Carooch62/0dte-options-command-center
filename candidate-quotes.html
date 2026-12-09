@@ -103,14 +103,14 @@
 <p id="status" role="status">Load the current batch or import both snapshots to begin.</p>
 <p id="private-sign-in-footer">
 If a request reports that sign-in or renewal is required, <a href="/private/plaid/robinhood/sign-in?return_to=%2Fcandidate-quotes.html" target="_blank" rel="noopener">Open private sign-in and connection setup</a>, then return here to retry. A successful quote request does not require reconnecting. Stored authorization expiry and token renewal remain separate checks.</p>
-<p>A passing quote check covers contract mapping, a refresh age of at most 60 seconds, and spread of at most $0.10 and 30% of midpoint. The separate $0.10–$0.30 check uses the live ask and becomes unknown when the quote check fails. Standard 100-multiplier contracts only. Setup eligibility, scanner freshness, market session, Greeks and execution price remain separate. Rankings are unchanged. Quote age updates every second; prices refresh only when requested.</p>
+<p>A passing quote check covers contract mapping, a refresh age of at most 60 seconds, and spread of at most $0.10 and 30% of midpoint. <span id="qa-band-description">The separate $0.10–$0.30 check uses the live ask and becomes unknown when the quote check fails.</span> Standard 100-multiplier contracts only. Setup eligibility, scanner freshness, market session, Greeks and execution price remain separate. Rankings are unchanged. Quote age updates every second; prices refresh only when requested.</p>
 </section>
 <section>
 <h2>Contract checks</h2>
 <p id="quote-summary" role="status">No quotes checked.</p>
 <button id="export-test-suggestion" type="button" hidden disabled>Export displayed test suggestion</button>
 <label>
-<input id="verified-only" type="checkbox"> Show only fresh quotes within $0.10–$0.30</label>
+<input id="verified-only" type="checkbox"> <span id="qa-band-checkbox">Show only fresh quotes within $0.10–$0.30</span></label>
 <div class="scroll">
 <table>
 <thead>
@@ -118,7 +118,7 @@ If a request reports that sign-in or renewal is required, <a href="/private/plai
 <th>Contract</th>
 <th>Bid / ask</th>
 <th>Age (seconds)</th>
-<th>$0.10–$0.30 live ask</th>
+<th id="qa-band-column">$0.10–$0.30 live ask</th>
 <th>Quote check</th>
 <th>Setup eligibility</th>
 </tr>
@@ -128,7 +128,7 @@ If a request reports that sign-in or renewal is required, <a href="/private/plai
 </table>
 </div>
 </section>
-<script type="module" src="./candidate-quotes-panel.js?v=20261208-suggestion-handoff">
+<script type="module" src="./candidate-quotes-panel.js?v=20261208-wide-qa">
 </script>
 </body>
 </html>

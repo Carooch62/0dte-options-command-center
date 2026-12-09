@@ -1,12 +1,13 @@
-import {privateSetupCheck,qualificationNextAction} from './private-setup-check.js?v=20261202-qualification-funnel';
-import {bestVerifiedContract} from './private-contract-rank.js';
-import {makeSuggestionHandoff} from './isolated-suggestion-handoff.js?v=20261208';
+import {quoteBatchAskRange} from './contract-ask-range.js?v=20261208-wide-qa';
+import {privateSetupCheck,qualificationNextAction} from './private-setup-check.js?v=20261208-wide-qa';
+import {bestVerifiedContract} from './private-contract-rank.js?v=20261208-wide-qa';
+import {makeSuggestionHandoff} from './isolated-suggestion-handoff.js?v=20261208-wide-qa';
 import {quoteOnlyResearchPack} from './quote-review-bridge.js';
-import {candidateQuotes} from './candidate-quotes.js?v=20261120-private-recovery';
+import {candidateQuotes} from './candidate-quotes.js?v=20261208-wide-qa';
 import {validateRobinhoodPack} from './robinhood-review.js';
-import {isolatedPacketLoader} from './private-candidates.js?v=20261208-suggestion-handoff';
-import {quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,captureWindows,captureAction} from './quote-evidence.js?v=20261201-on-time-window';
-import {SESSION_KEY,sessionPayload,restoreSession} from './quote-session.js?v=20261120-private-recovery';
+import {isolatedPacketLoader} from './private-candidates.js?v=20261208-wide-qa';
+import {quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,captureWindows,captureAction} from './quote-evidence.js?v=20261208-wide-qa';
+import {SESSION_KEY,sessionPayload,restoreSession} from './quote-session.js?v=20261208-wide-qa';
 import {quoteRequestTiming} from './quote-timing.js';
 import {requestJSON,safeRequestAttempts} from './private-request.js?v=20261120-private-recovery';
 const $=id=>document.getElementById(id);
@@ -145,14 +146,20 @@ function render(){
  // Read the live disclosure state before rebuilding; toggle events may be queued behind an age tick.
  for(const detail of $('rows').querySelectorAll?.('details[data-contract]')||[]){const key=detail.getAttribute('data-contract');if(detail.open)openQuoteDetails.add(key);else openQuoteDetails.delete(key);}
  $('rows').replaceChildren();if(!scanner){$('refresh').disabled=true;$('quote-summary').textContent='No quotes checked.';renderWorkflow([]);renderQualification([],[]);previewControls();return [];}
- const now=Date.now(),rows=candidateQuotes(scanner,observations,now);
+ const now=Date.now(),rows=candidateQuotes(scanner,observations,now),max=quoteBatchAskRange(scanner).ask_max.toFixed(2);
+ const band=`$0.10–$${max}`;
+ if(previewMode){
+  $('qa-band-description').textContent=`Current batch QA uses the live ask: ${band}. This does not change any dashboard cost filter.`;
+  $('qa-band-checkbox').textContent=`Show only fresh quotes within ${band}`;
+  $('qa-band-column').textContent=`${band} live ask`;
+ }
  const within=rows.filter(r=>r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='WITHIN_LIMIT').length,above=rows.filter(r=>r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='ABOVE_LIMIT').length,below=rows.filter(r=>r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='BELOW_FLOOR').length;
  const contexts=new Map(scanner.candidates.flatMap(c=>[...(c.options||[]),...Object.values(c.expiry_groups||{}).flatMap(g=>g?.options||[])].map(o=>[o.contract_id||`${c.ticker} ${o.strike} ${o.side} ${o.expiry}`,o.setup_context])));
  const checks=new Map(rows.map(row=>[row,privateSetupCheck(scanner,contexts.get(row.contract),row,now)]));
  renderQualification(rows,[...checks.values()]);
  const best=bestVerifiedContract(scanner,rows,now);
  const displayAsk=best?.ask.toFixed(2);
- $('quote-summary').textContent=`${within} fresh quotes within $0.10–$0.30 · ${below} below $0.10 · ${above} above $0.30 · ${rows.length-within-above-below} unverified or requires recheck. ${best?`Research watch in this ${rows.length}-contract batch: ${best.contract} · ask $${displayAsk} · delta ${best.delta.toFixed(2)} · spread ${best.spread_pct.toFixed(1)}%. The ticker headline is relevant, but its directional catalyst and stock pattern are unverified. At the displayed ask, a later exit bid must reach at least $${best.ask.toFixed(2)} to break even before fees (current bid $${best.bid.toFixed(2)}). Profitability and remaining filters are unverified; refresh before any decision.`:'No contract in this batch has recent headline relevance, a stock trigger, and passing private quote, price and delta checks.'}`;
+ $('quote-summary').textContent=`${within} fresh quotes within ${band} · ${below} below $0.10 · ${above} above $${max} · ${rows.length-within-above-below} unverified or requires recheck. ${best?`Research watch in this ${rows.length}-contract batch: ${best.contract} · ask $${displayAsk} · delta ${best.delta.toFixed(2)} · spread ${best.spread_pct.toFixed(1)}%. The ticker headline is relevant, but its directional catalyst and stock pattern are unverified. At the displayed ask, a later exit bid must reach at least $${best.ask.toFixed(2)} to break even before fees (current bid $${best.bid.toFixed(2)}). Profitability and remaining filters are unverified; refresh before any decision.`:'No contract in this batch has recent headline relevance, a stock trigger, and passing private quote, price and delta checks.'}`;
 
  if(previewMode&&exportTestSuggestion&&!busy&&capturedTestBatch===scanner&&best){
   displayedHandoff=makeSuggestionHandoff({batch:scanner,winner:best,context:contexts.get(best.contract),observations,
@@ -162,10 +169,10 @@ function render(){
 
  for(const row of rows.filter(r=>!$('verified-only').checked||r.status==='QUOTE_CHECK_PASSED'&&r.premium_status==='WITHIN_LIMIT')){
  const tr=document.createElement('tr');
- const labels=['Contract','Bid / ask','Age (seconds)','$0.30 live ask','Quote check','Setup eligibility'];
+ const labels=['Contract','Bid / ask','Age (seconds)',`$${max} live ask`,'Quote check','Setup eligibility'];
  const context=contexts.get(row.contract),setup=checks.get(row);
  const guidance=previewMode&&row.reasons.includes('NO_CONTRACT_MATCH')?'No imported quote matches this exact contract.':previewMode&&row.reasons.includes('STALE_QUOTE')?'Imported quote is older than 60 seconds. Import a newer quote-only file.':quoteGuidance(row);
- const values=[row.contract,row.bid===undefined?'Unknown':`${row.bid} / ${row.ask}`,Number.isFinite(row.age_seconds)?row.age_seconds.toFixed(1):'Unknown',row.premium_status==='WITHIN_LIMIT'?'Within $0.10–$0.30':row.premium_status==='ABOVE_LIMIT'?'Above $0.30 · outside budget':row.premium_status==='BELOW_FLOOR'?'Below $0.10 · outside target':'Unknown · quote check required',guidance,setup.label];
+ const values=[row.contract,row.bid===undefined?'Unknown':`${row.bid} / ${row.ask}`,Number.isFinite(row.age_seconds)?row.age_seconds.toFixed(1):'Unknown',row.premium_status==='WITHIN_LIMIT'?`Within ${band}`:row.premium_status==='ABOVE_LIMIT'?`Above $${max} · outside budget`:row.premium_status==='BELOW_FLOOR'?'Below $0.10 · outside target':'Unknown · quote check required',guidance,setup.label];
  for(const value of values){const td=document.createElement('td');td.textContent=value;td.setAttribute?.('data-label',labels[tr.children.length]);tr.append(td);}
  if(previewMode){
   const next=document.createElement('p');

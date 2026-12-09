@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {askInRange,quoteBatchAskRange} from '../contract-ask-range.js';
 import {projectCandidates} from '../private-candidates.js';
 import {candidateQuotes} from '../candidate-quotes.js';
 import {bestVerifiedContract} from '../private-contract-rank.js';
@@ -55,6 +56,7 @@ export function compareProductionAndVerified({snapshot,reference,filters,as_of,q
   !(f.theta_limit_pct===null||Number.isFinite(f.theta_limit_pct)&&f.theta_limit_pct>=0))throw Error('Use explicit production dashboard filters');
  const observations=quoteOnly(quotePack);
  const eligibleBatch=projectCandidates(snapshot,{environment:'isolated_test',source:'same pinned snapshot'});
+ const qaFilter=quoteBatchAskRange(eligibleBatch);
  const evaluated=candidateQuotes(eligibleBatch,observations,cutoff);
  const byTicker=new Map();
  for(const c of eligibleBatch.candidates){
@@ -84,7 +86,7 @@ export function compareProductionAndVerified({snapshot,reference,filters,as_of,q
   let status='NO_PUBLIC_SUGGESTION';
   if(public_id){
    if(!pick.triggered||!['TRIGGERED','CONFIRMED'].includes(raw.execution_state)||raw.bar_complete!==true)status='PUBLIC_WATCH_ONLY';
-   else if(pick.ask<.10||pick.ask>.30)status='OUTSIDE_TEST_DISPLAYED_ASK_BAND';
+   else if(!askInRange(pick.ask,qaFilter))status='OUTSIDE_TEST_DISPLAYED_ASK_BAND';
    else if(!matched)status='NOT_IN_ISOLATED_BATCH';
    else if(!matched.row.instrument_id)status='NO_EXACT_BROKER_MATCH';
    else if(matched.row.status!=='QUOTE_CHECK_PASSED')status='BROKER_QUOTE_CHECK_FAILED';
@@ -101,7 +103,7 @@ export function compareProductionAndVerified({snapshot,reference,filters,as_of,q
  return {format:'production-vs-verified-research-v1',cohort:'PINNED_REPLAY',production_revision:PRODUCTION_REVISION,
   scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,as_of:new Date(cutoff).toISOString(),
   filters:{ask_min:f.ask_min,ask_max:f.ask_max,expiry_window:f.expiry_window,theta_limit_pct:f.theta_limit_pct,prefer_low_theta:f.prefer_low_theta},
-  accepted_live_sessions:0,ranking_effect:'NONE',counts,rows:checked};
+  qa_ask_range:qaFilter,accepted_live_sessions:0,ranking_effect:'NONE',counts,rows:checked};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{

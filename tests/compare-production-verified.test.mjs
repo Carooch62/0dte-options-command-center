@@ -14,7 +14,7 @@ const fixture={
   qualification_checks:{current_session_data:true,direction_confirmed:true,momentum_confirmed:true,catalyst_confirmed:true},qualification_reasons:[],options:[testOption]}]};
 const reference={
  snapshotUsable:(s,t)=>s.market_session==='OPEN'&&Date.parse(s.generated_at)<=t&&t-Date.parse(s.generated_at)<=8*60_000,
- expirationView:r=>r,contractShortlist:()=>[],publicOptionSuggestions:r=>r.options.map(option=>({option,ask:option.ask})),
+ expirationView:r=>r,contractShortlist:()=>[],publicOptionSuggestions:(r,s,min,max)=>r.options.filter(o=>o.ask>=min&&o.ask<=max).map(option=>({option,ask:option.ask})),
  topContractReview:(row,s,strict,suggested)=>suggested[0]&&{...suggested[0],triggered:row.setup_qualified,publicOnly:true}};
 function quotes(changes={}){
  return {format:'robinhood-research-v1',coverage_mode:'observations_only',retrieved_at:now,accounts:[],bars:[],
@@ -34,7 +34,7 @@ test('separates the displayed replay and exact verified test quote without scori
 test('missing, stale or out-of-band broker quotes are not replaced by the public quote',()=>{
  const cases=[
   [null,'NO_EXACT_BROKER_MATCH'],[quotes({updated_at:'2026-12-09T15:03:06Z'}),'BROKER_QUOTE_CHECK_FAILED'],
-  [quotes({ask_price:.305,bid_price:.28}),'TEST_SETUP_PRICE_DELTA_OR_SPREAD_FAILED'],
+  [quotes({ask_price:1.01,bid_price:.99}),'TEST_SETUP_PRICE_DELTA_OR_SPREAD_FAILED'],
   [quotes({bid_size:0}),'MISSING_THETA_OR_DEPTH'],[quotes({theta:null}),'MISSING_THETA_OR_DEPTH']];
  for(const [quotePack,status] of cases){
   const a=compareProductionAndVerified({...base,quotePack});
@@ -46,7 +46,7 @@ test('does not promote non-trigger public rows or confuse the dashboard ask limi
  const changed=(o,opts)=>({...fixture,candidates:[{...fixture.candidates[0],...o,options:[{...testOption,...opts}]}]});
  const w=compareProductionAndVerified({...base,snapshot:changed({execution_state:'SECOND-WAVE'},{}),quotePack:quotes()});
  assert.equal(w.rows[0].production_pick_verification,'PUBLIC_WATCH_ONLY');
- const p=compareProductionAndVerified({...base,snapshot:changed({},{ask:.55}),quotePack:quotes()});
+ const p=compareProductionAndVerified({...base,snapshot:changed({},{ask:1.01}),filters:{...base.filters,ask_max:1.50},quotePack:quotes()});
  assert.equal(p.rows[0].production_pick_verification,'OUTSIDE_TEST_DISPLAYED_ASK_BAND');
 });
 test('rejects account and bar payloads, future snapshots, and an implicit filter profile',()=>{
@@ -61,4 +61,16 @@ test('refuses modified production code before importing anything',async()=>{
   for(const f of ['dashboard-logic.js','production-option-suggestions.js'])await writeFile(join(dir,f),'throw new Error("Do not execute");');
   await assert.rejects(loadProductionReference(dir),/reference hash mismatch/);
  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('a wider isolated QA band never replaces the production dashboard filter',()=>{
+ const snapshot={...fixture,candidates:[{...fixture.candidates[0],options:[{...testOption,ask:.86,bid:.84}]}]};
+ const quotePack=quotes({ask_price:.86,bid_price:.84});
+ const wide=compareProductionAndVerified({...base,snapshot,quotePack});
+ assert.deepEqual(wide.qa_ask_range,{ask_min:.1,ask_max:1});
+ assert.equal(wide.rows[0].production_pick_verification,'EXACT_VERIFIED_RESEARCH_MATCH');
+ const narrow=compareProductionAndVerified({...base,snapshot,quotePack,filters:{...base.filters,ask_max:.30}});
+ assert.equal(narrow.rows[0].production_replay,null);
+ assert.equal(narrow.rows[0].verified_test.broker_ask,.86);
+ assert.equal(narrow.accepted_live_sessions,0);
 });

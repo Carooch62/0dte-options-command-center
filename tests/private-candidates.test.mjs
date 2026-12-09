@@ -105,3 +105,18 @@ test('known stock direction excludes the opposite option side from private slots
  const p=projectCandidates({generated_at:'2026-10-14T14:00:00Z',candidates:[{ticker:'SPY',direction:'DOWN',options:[{...c,side:'call',ask:.2,...research},{...c,side:'put',ask:.2,...research}]}]});
  assert.equal(p.included_contracts,1);assert.equal(p.candidates[0].options[0].side,'put');
 });
+
+test('only the isolated QA publisher expands public candidates to the wider ask band',async()=>{
+ const candidates=[.05,.10,.30,.86,1,1.01].map((ask,i)=>({ticker:['A','B','C','D','E','F'][i],options:[{...c,...research,ask}]}));
+ const snapshot={generated_at:'2026-10-14T14:00:00Z',candidates};
+ const asks=batch=>batch.candidates.map(x=>x.options[0].scanner_ask);
+ const production=projectCandidates(snapshot);
+ assert.deepEqual(asks(production),[.05,.10,.30]);
+ assert.equal(production.qa_ask_range,undefined);
+ const isolated=projectCandidates(snapshot,{environment:'isolated_test'});
+ assert.deepEqual(isolated.qa_ask_range,{ask_min:.10,ask_max:1});
+ assert.deepEqual(asks(isolated),[.10,.30,.86,1]);
+ assert.deepEqual(await readSnapshot(Response.json(isolated)),isolated);
+ await assert.rejects(readSnapshot(Response.json({...isolated,environment:'production'})),/range/);
+ await assert.rejects(readSnapshot(Response.json({...isolated,qa_ask_range:{ask_min:.1,ask_max:100}})),/range/);
+});
