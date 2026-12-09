@@ -1,8 +1,10 @@
+import {askInRange,quoteBatchAskRange} from './contract-ask-range.js?v=20261208-wide-qa';
 // Test-only capture adapter. The renderer supplies the same object it displayed;
 // this code never picks, ranks or substitutes another contract.
 const instant=v=>typeof v==='string'&&/(?:Z|[+-]\d{2}:\d{2})$/.test(v)?Date.parse(v):NaN;
 const version='isolated-private-top-v1';
 export function makeSuggestionHandoff({batch,winner,context,observations,displayAsk,build,renderedAt}){
+ const range=quoteBatchAskRange(batch);
  const time=instant(renderedAt),generated=instant(batch?.generated_at),bar=instant(context?.bar_end);
  const open=instant(batch?.session_open_at),close=instant(batch?.session_close_at);
  if(build?.environment!=='isolated_test'||typeof build?.build_sha!=='string'||!(/^[a-f0-9]{40}$/).test(build.build_sha)||
@@ -11,8 +13,8 @@ export function makeSuggestionHandoff({batch,winner,context,observations,display
   !['TRIGGERED','CONFIRMED'].includes(context.execution_state)||
   ![time,generated,bar,open,close].every(Number.isFinite)||!(open<=bar&&bar<=generated&&generated<=time&&time<close)||
   time-bar>480000||time-generated>480000||winner?.status!=='QUOTE_CHECK_PASSED'||
-  winner.delta_check!=='PREFERRED_RANGE'||!(winner.ask>=.10&&winner.ask<=.30)||
-  typeof displayAsk!=='number'||!Number.isFinite(displayAsk)||displayAsk!==Number(winner.ask.toFixed(2))||
+  winner.delta_check!=='PREFERRED_RANGE'||!askInRange(winner.ask,range)||
+  typeof displayAsk!=='number'||!Number.isFinite(displayAsk)||displayAsk!==Number(winner.ask.toFixed(2))||!askInRange(displayAsk,range)||
   winner.metadata_multiplier!==100||!Number.isSafeInteger(winner.ask_size)||winner.ask_size<1||
   !(Number.isFinite(winner.bid)&&winner.bid>0&&winner.bid<=winner.ask)) return null;
  const observed=instant(winner.observed_at),received=instant(winner.received_at);
@@ -34,7 +36,7 @@ export function makeSuggestionHandoff({batch,winner,context,observations,display
   generated_at:batch.generated_at,bar_end:context.bar_end,rendered_at:renderedAt,session:{date,open_at:batch.session_open_at,close_at:batch.session_close_at},
   bar_complete:true,setup_qualified:true,stock_state:context.execution_state,direction:dir,rank:1,display_label:'DELTA_SCREENED',
   displayed_ask:displayAsk,contract:{ticker:x.ticker,expiry:x.expiry,side:x.side,strike:Number(x.strike)},
-  filters:{ask_min:.10,ask_max:.30,expiry_window:'0_14_research',theta_limit_pct:null,prefer_low_theta:false}},
+  filters:{...range,expiry_window:'0_14_research',theta_limit_pct:null,prefer_low_theta:false}},
   quote:{contract_id:winner.contract,source:'Robinhood Quotes',multiplier:100,quote_check:winner.status,
    observed_at:winner.observed_at,received_at:winner.received_at,bid:winner.bid,ask:winner.ask,
    bid_size:winner.bid_size??null,ask_size:winner.ask_size},

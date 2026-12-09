@@ -1,3 +1,4 @@
+import {isolatedQaAskRange} from './contract-ask-range.js?v=20261208-wide-qa';
 // Tab-scoped recovery only: never persist credentials, accounts or holdings.
 import {candidateQuotes,providerBookEvidence} from './candidate-quotes.js';
 import {quoteRequestTiming} from './quote-timing.js';
@@ -12,6 +13,8 @@ export function sessionPayload(scanner,observations,history,source,now=Date.now(
  const requests=safeRequestAttempts(attempts);
  if(!scanner)return requests.length?{format:'private-quote-session-v1',saved_at:now,scanner:null,observations:[],history:[],source:'No snapshot',requests}:null;
  const snapshot=pick(scanner,['generated_at','captured_at','scan_id','packet_id','market_session','included_contracts','total_contracts','omitted_contracts','qualifying_contracts','research_rejected_contracts','scanned_contracts','recovery_mode','expiration_window','research_seed_contracts','eligibility_effect']);
+ const qa=isolatedQaAskRange(scanner);
+ if(qa)Object.assign(snapshot,{environment:'isolated_test',qa_ask_range:qa});
  const chainCoverage=pick(scanner.same_day_chain_coverage??{},['SUCCESS','EMPTY_UNVERIFIED','SOURCE_FAILURE']);
  if(Object.values(chainCoverage).length===3&&Object.values(chainCoverage).every(n=>Number.isSafeInteger(n)&&n>=0))snapshot.same_day_chain_coverage=chainCoverage;
  snapshot.candidates=scanner.candidates.map(c=>({ticker:c.ticker,options:[...(c.options||[]),...Object.values(c.expiry_groups||{}).flatMap(g=>g?.options||[])].map(o=>({...pick(o,['contract_id','strike','side','expiry']),...(o.setup_context?{setup_context:pick(o.setup_context,['scan_id','bar_end','execution_state','setup_qualified','qualification_checks','qualification_reasons','direction','side','dte','near_atm','volume'])}:{})}))}));

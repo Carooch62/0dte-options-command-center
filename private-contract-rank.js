@@ -6,7 +6,7 @@ export function bestVerifiedContract(batch, rows, now=Date.now()) {
   const contexts = new Map(batch.candidates?.flatMap(c => (c.options || []).map(o => [o.contract_id || `${c.ticker} ${o.strike} ${o.side} ${o.expiry}`, o.setup_context])) || []);
   const passing = rows.filter(row =>
     privateSetupCheck(batch, contexts.get(row.contract), row, now).research_quote_pass === true
-    && Number.isFinite(row.ask) && row.ask >= .10 && row.ask <= .30
+   
     && Number.isFinite(row.spread_pct) && Number.isFinite(row.delta));
   passing.sort((a,b) =>
     Math.abs(Math.abs(a.delta)-.4)-Math.abs(Math.abs(b.delta)-.4)

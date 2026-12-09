@@ -1,3 +1,4 @@
+import {ISOLATED_QA_ASK_RANGE,isolatedQaAskRange,askInRange} from './contract-ask-range.js?v=20261208-wide-qa';
 // Private, read-only candidate projection and exact provider metadata matching.
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const num=v=>typeof v==='number'||typeof v==='string'&&v.trim()!==''?Number(v):NaN;
@@ -12,13 +13,14 @@ export function contractRequest(body){
 }
 export function projectCandidates(snapshot,{environment='production',source='main / market-dashboard.json'}={}){
  if(!Array.isArray(snapshot?.candidates)||!Number.isFinite(Date.parse(snapshot.generated_at)))throw Error('Scanner snapshot is invalid');
+ const qa=environment==='isolated_test'?ISOLATED_QA_ASK_RANGE:null;
  const selected=[],seen=new Set(),groups=[];let total=0,priceQualifying=0,eligible=0;
  for(const c of snapshot.candidates){
   const screened=[];
   for(const o of [...(c.options||[]),...Object.values(c.expiry_groups||{}).flatMap(g=>g?.options||[])]){
    let identity;try{identity=contractRequest({contracts:[{...o,ticker:c.ticker}]})[0];}catch{continue;}
    const key=JSON.stringify(identity);if(seen.has(key))continue;seen.add(key);total++;
-   const ask=num(o.ask);if(!(ask>0&&ask<=.30))continue;priceQualifying++;
+   const ask=num(o.ask);if(!(qa?askInRange(ask,qa):ask>0&&ask<=.30))continue;priceQualifying++;
    // Reuse published research screens; never turn absent evidence into a pass.
    if(['UP','DOWN'].includes(c.direction)&&o.side!==(c.direction==='UP'?'call':'put'))continue;
    if(o.quote_valid!==true||o.near_atm!==true||o.usable_spread!==true||!(num(o.volume)>=20)||!Number.isInteger(o.dte)||o.dte<0||o.dte>14)continue;
@@ -49,13 +51,15 @@ export function projectCandidates(snapshot,{environment='production',source='mai
  const sameDayCoverage=environment==='isolated_test'&&coverageKeys.some(key=>Object.hasOwn(coverage??{},key))
   ? Object.fromEntries(coverageKeys.map(key=>[key,coverage[key]??0]))
   : null;
- return {format:'candidate-identities-v1',selection_policy:'private-delta-handoff-v2',environment,source,generated_at:snapshot.generated_at,scan_id:snapshot.scan_id??null,market_session:snapshot.market_session??null,candidates:selected,...(sameDayCoverage?{same_day_chain_coverage:sameDayCoverage}:{}),setup_rejection_counts,scanned_contracts:total,price_qualifying_contracts:priceQualifying,research_rejected_contracts:priceQualifying-eligible,total_contracts:eligible,qualifying_contracts:eligible,included_contracts:selected.length,omitted_contracts:eligible-selected.length,max_per_ticker:2,selection:'Research ask > $0 and <= $0.30; published quote, volume >=20, near-ATM and usable-spread checks required; missing public delta awaits private verification; DTE 0–14. At most 2 per ticker, using scanner ticker order and published contract scores. Live quote and trading eligibility remain separate.',ranking_effect:'NONE'};
+ return {format:'candidate-identities-v1',selection_policy:'private-delta-handoff-v2',environment,source,generated_at:snapshot.generated_at,scan_id:snapshot.scan_id??null,market_session:snapshot.market_session??null,...(qa?{qa_ask_range:qa}:{}),candidates:selected,...(sameDayCoverage?{same_day_chain_coverage:sameDayCoverage}:{}),setup_rejection_counts,scanned_contracts:total,price_qualifying_contracts:priceQualifying,research_rejected_contracts:priceQualifying-eligible,total_contracts:eligible,qualifying_contracts:eligible,included_contracts:selected.length,omitted_contracts:eligible-selected.length,max_per_ticker:2,selection:`Research ask ${qa?"$0.10–$1.00 (isolated QA only)":"> $0 and <= $0.30"}; published quote, volume >=20, near-ATM and usable-spread checks required; missing public delta awaits private verification; DTE 0–14. At most 2 per ticker, using scanner ticker order and published contract scores. Live quote and trading eligibility remain separate.`,ranking_effect:'NONE'};
 }
 
 export function validateBatch(s){
  if(s?.format!=='candidate-identities-v1'||!['private-delta-handoff-v2','published-research-screens-v1'].includes(s.selection_policy)||s.max_per_ticker!==2||!Number.isFinite(Date.parse(s.generated_at))||!Array.isArray(s.candidates)||s.candidates.length>20)throw Error('Invalid candidate batch');
+ const qa=isolatedQaAskRange(s);
+ if(Object.hasOwn(s,'qa_ask_range')&&!qa)throw Error('Invalid isolated QA ask range');
  const contracts=[],counts=new Map();
- for(const c of s.candidates){if(!Array.isArray(c.options)||c.options.length!==1||!(num(c.options[0].scanner_ask)>0&&num(c.options[0].scanner_ask)<=.30))throw Error('Invalid batch selection');counts.set(c.ticker,(counts.get(c.ticker)||0)+1);if(counts.get(c.ticker)>2)throw Error('Invalid ticker batch limit');contracts.push({...c.options[0],ticker:c.ticker});}
+ for(const c of s.candidates){if(!Array.isArray(c.options)||c.options.length!==1||!((qa?askInRange(num(c.options[0].scanner_ask),qa):num(c.options[0].scanner_ask)>0&&num(c.options[0].scanner_ask)<=.30)))throw Error('Invalid batch selection');counts.set(c.ticker,(counts.get(c.ticker)||0)+1);if(counts.get(c.ticker)>2)throw Error('Invalid ticker batch limit');contracts.push({...c.options[0],ticker:c.ticker});}
  if(contracts.length)contractRequest({contracts});
  if(s.included_contracts!==contracts.length||!Number.isInteger(s.total_contracts)||s.total_contracts<contracts.length||s.omitted_contracts!==s.total_contracts-contracts.length||s.qualifying_contracts!==s.total_contracts)throw Error('Invalid batch coverage');
  return s;
