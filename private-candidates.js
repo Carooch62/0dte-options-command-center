@@ -93,6 +93,7 @@ export function isolatedBatchLoader(read){
   throw Error('Test scan and quote batch do not match the latest published scan. Retry shortly; the loaded batch and observations were not replaced.');
  };
 }
+export const validIsolatedRevision=value=>typeof value==='string'&&/^(?:[a-f0-9]{40}|sha256:[a-f0-9]{64})$/.test(value);
 // A single preview response ties both artifacts to the same immutable revision.
 export function isolatedPacketLoader(read, currentTime=Date.now){
  let latest=null;
@@ -107,7 +108,7 @@ export function isolatedPacketLoader(read, currentTime=Date.now){
   for(let attempt=0;attempt<2;attempt++){
    try{
     const packet=await read('/data/isolated-quote-packet.json');
-    if(packet?.format!=='isolated-quote-packet-v1'||!(/^[a-f0-9]{40}$/).test(packet.revision||''))continue;
+    if(packet?.format!=='isolated-quote-packet-v1'||!validIsolatedRevision(packet.revision))continue;
     const h=packet.health,b=validateBatch(packet.batch),a=key(h),k=key(b);
     if(!a||!k||b.environment!=='isolated_test'||a.id!==k.id||a.at!==k.at||
       latest&&(a.at<latest.at||a.at===latest.at&&a.id!==latest.id))continue;

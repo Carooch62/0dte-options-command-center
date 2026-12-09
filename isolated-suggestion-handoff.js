@@ -1,3 +1,4 @@
+import {validIsolatedRevision} from './private-candidates.js';
 import {askInRange,quoteBatchAskRange} from './contract-ask-range.js?v=20261208-wide-qa';
 // Test-only capture adapter. The renderer supplies the same object it displayed;
 // this code never picks, ranks or substitutes another contract.
@@ -22,7 +23,7 @@ export function makeSuggestionHandoff({batch,winner,context,observations,display
  const time=instant(renderedAt),generated=instant(batch?.generated_at),bar=instant(context?.bar_end);
  const open=instant(batch?.session_open_at),close=instant(batch?.session_close_at);
  if(build?.environment!=='isolated_test'||typeof build?.build_sha!=='string'||!(/^[a-f0-9]{40}$/).test(build.build_sha)||
-  batch?.environment!=='isolated_test'||!(/^[a-f0-9]{40}$/).test(batch?.scan_revision||'')||batch?.market_session!=='OPEN'||!/^test-[A-Za-z0-9_-]+$/.test(batch?.scan_id||'')||
+  batch?.environment!=='isolated_test'||!validIsolatedRevision(batch?.scan_revision)||batch?.market_session!=='OPEN'||!/^test-[A-Za-z0-9_-]+$/.test(batch?.scan_id||'')||
   context?.scan_id!==batch.scan_id||context?.setup_qualified!==true||context.bar_complete!==true||
   !['TRIGGERED','CONFIRMED'].includes(context.execution_state)||
   ![time,generated,bar,open,close].every(Number.isFinite)||!(open<=bar&&bar<=generated&&generated<=time&&time<close)||

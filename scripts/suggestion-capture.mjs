@@ -73,7 +73,7 @@ export function freezeSuggestion(input, now = Date.now()) {
  const sessions=future.map(session);
  good(sessions.every((s,i)=>s.date>(i?sessions[i-1].date:stock.date)), 'Future sessions must be strictly consecutive in provided exchange calendar order');
  const scan_id=identifier(d.scan_id,/^[A-Za-z0-9_.:-]{1,80}$/,'Missing scan ID');
- const scan_revision=d.scan_revision===undefined?null:identifier(d.scan_revision,/^[a-f0-9]{40}$/,'Invalid pinned scan revision');
+ const scan_revision=d.scan_revision===undefined?null:identifier(d.scan_revision,/^(?:[a-f0-9]{40}|sha256:[a-f0-9]{64})$/,'Invalid pinned scan revision');
  const build_sha=identifier(d.build_sha,/^[a-f0-9]{40}$/,'Missing immutable build revision');
  const rank_version=identifier(d.rank_version,/^[A-Za-z0-9_.:-]{1,64}$/,'Missing ranking version');
  const entry=book(q,c,at-MINUTE,Math.min(now,at+MINUTE,close-1),'entry');

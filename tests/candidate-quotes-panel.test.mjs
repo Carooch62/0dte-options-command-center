@@ -15,7 +15,7 @@ import {quoteRequestTiming} from '../quote-timing.js';
 import {captureWindows,captureAction} from '../quote-evidence.js';
 import {requestJSON,safeRequestAttempts} from '../private-request.js';
 const source=(await readFile(new URL('../candidate-quotes-panel.js',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'');
-async function harness(responses=[],storage=new Map(),prime=true,consent=()=>true,preview=false,build=null,time=null){
+async function harness(responses=[],storage=new Map(),prime=true,consent=()=>true,preview=false,build=null,time=null,revision='b'.repeat(40)){
  const nodes=new Map(),downloads=[]; const node=()=>({children:[],disabled:false,textContent:'',click(){downloads.at(-1).name=this.download;},append(x){this.children.push(x);},replaceChildren(){this.children=[];}});
  const get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);};let tick;
  const HarnessDate=time===null?Date:class extends Date{constructor(...args){super(...(args.length?args:[time]));}static now(){return time;}};
@@ -25,7 +25,7 @@ async function harness(responses=[],storage=new Map(),prime=true,consent=()=>tru
   const first=responses.shift(),second=responses.shift();
   if(!first?.ok||!second?.ok)return Response.json({}, {status:503});
   const health=await first.json(),batch=await second.json(), stamp=Date.parse(health.generated_at);
-  return Response.json({format:'isolated-quote-packet-v1',revision:'b'.repeat(40),health:{
+  return Response.json({format:'isolated-quote-packet-v1',revision,health:{
    session_open_at:new Date(stamp-30_000).toISOString(),session_close_at:new Date(stamp+180_000).toISOString(),...health},batch});
  };
  const sessionStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
@@ -333,7 +333,8 @@ test('isolated export matches the rendered winner and original receipt, omitting
   qualification_checks:{current_session_data:true,direction_confirmed:true,momentum_confirmed:true,catalyst_confirmed:true},qualification_reasons:[]};
  const batch={...emptyTestBatch('test-render',generated_at),qa_ask_range:{ask_min:.1,ask_max:1},candidates:[{ticker,options:[{contract_id,strike:778,side:'call',expiry,scanner_ask:.85,setup_context:context}]}],included_contracts:1,total_contracts:1,qualifying_contracts:1};
  const health={...testHealth(batch),session_open_at:datetime(open),session_close_at:datetime(close)};
- const h=await harness([Response.json(health),Response.json(batch)],new Map(),false,()=>true,true,{environment:'isolated_test',build_sha:'a'.repeat(40)},now);
+ const revision='sha256:'+'b'.repeat(64);
+ const h=await harness([Response.json(health),Response.json(batch)],new Map(),false,()=>true,true,{environment:'isolated_test',build_sha:'a'.repeat(40)},now,revision);
  const button=h.get('export-test-suggestion');
  await h.get('load-test-batch').onclick();
  assert.equal(button.disabled,true);
@@ -350,7 +351,7 @@ test('isolated export matches the rendered winner and original receipt, omitting
  assert.match(h.get('quote-summary').textContent,/SPY:.*778\.0 · ask \$0\.86/);
  assert.equal(file.display.displayed_ask,.86);assert.equal(file.quote.ask,.86);
  assert.equal(file.quote.observed_at,datetime(now-2));assert.equal(file.quote.received_at,datetime(now));
- assert.equal(file.display.filters.expiry_window,'0_14_research');assert.equal(file.display.scan_revision,'b'.repeat(40));
+ assert.equal(file.display.filters.expiry_window,'0_14_research');assert.equal(file.display.scan_revision,revision);
  // The actual test exporter never guesses the fee schedule or future trading dates.
  assert.equal(file.round_trip_fees_per_contract,null);assert.deepEqual(file.future_sessions,[]);
  assert.ok(h.calls.every(r=>!r[0].startsWith('/private/')));
@@ -358,7 +359,7 @@ test('isolated export matches the rendered winner and original receipt, omitting
  assert.match(h.get('qa-band-description').textContent,/\$0\.10–\$1\.00/);
  assert.deepEqual(restoreSession(h.storage.get(SESSION_KEY),now).scanner.qa_ask_range,{ask_min:.10,ask_max:1});
  const frozen=freezeSuggestion(file,now);
- assert.equal(frozen.entry_quote.ask,.86);
+ assert.equal(frozen.entry_quote.ask,.86);assert.equal(frozen.scan_revision,revision);
  assert.equal(h.get('book-capture-clock').hidden,true);
  assert.match(h.get('test-suggestion-clock').textContent,/5m 15:10:05\.000–15:11:05\.000 UPCOMING/);
  assert.deepEqual(displayedSuggestionWindows(file),frozen.checkpoints.filter(x=>['5','10','15'].includes(x.key)));
