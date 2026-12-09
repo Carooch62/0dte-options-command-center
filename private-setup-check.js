@@ -1,4 +1,4 @@
-import {askInRange,quoteBatchAskRange} from './contract-ask-range.js?v=20261208-wide-qa';
+import {askInRange,quoteBatchAskRange} from './contract-ask-range.js?v=20261209-uncapped-qa';
 // A bounded, same-scan status for the private quote page. It does not approve a trade.
 export function privateSetupCheck(batch,context,quote,now=Date.now()){
  if(!context||context.scan_id!==batch?.scan_id)return {stage:'scan',label:'Stock setup unavailable · verify separately'};
@@ -15,7 +15,7 @@ export function privateSetupCheck(batch,context,quote,now=Date.now()){
  if(context.direction!==(context.side==='call'?'UP':'DOWN')||context.near_atm!==true||!(context.volume>=20)||!Number.isInteger(context.dte)||context.dte<0||context.dte>14)return {stage:'contract',label:'Stock direction, expiry or contract liquidity fail'};
  if(quote.status!=='QUOTE_CHECK_PASSED'||quote.premium_status!=='WITHIN_LIMIT'||quote.delta_check!=='PREFERRED_RANGE'||!Number.isFinite(quote.age_seconds)||quote.age_seconds<0||quote.age_seconds>60)return {stage:'quote',label:'Private quote, price or delta not confirmed'};
  const bid=quote.bid,ask=quote.ask,range=quoteBatchAskRange(batch);
- if(!Number.isFinite(bid)||!Number.isFinite(ask)||bid<=0||ask<bid||!askInRange(ask,range)||ask-bid>.05+1e-9||100*(ask-bid)/((ask+bid)/2)>20+1e-9)return {stage:'quote',label:`Ask outside $0.10–$${range.ask_max.toFixed(2)}, preferred spread exceeds $0.05 or 20%, or two-sided quote fails`};
+ if(!Number.isFinite(bid)||!Number.isFinite(ask)||bid<=0||ask<bid||!askInRange(ask,range)||ask-bid>.05+1e-9||100*(ask-bid)/((ask+bid)/2)>20+1e-9)return {stage:'quote',label:`Ask fails ${range.ask_max===null?'valid positive price':`$${range.ask_min.toFixed(2)}–$${range.ask_max.toFixed(2)} range`}, preferred spread exceeds $0.05 or 20%, or two-sided quote fails`};
  return {stage:'review',label:'Headline relevance + quote pass · catalyst direction/pattern unverified',research_quote_pass:true};
 }
 

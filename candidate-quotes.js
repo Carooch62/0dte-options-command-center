@@ -1,4 +1,4 @@
-import {quoteBatchAskRange} from './contract-ask-range.js?v=20261208-wide-qa';
+import {askInRange,quoteBatchAskRange} from './contract-ask-range.js?v=20261209-uncapped-qa';
 // Private comparison only. No score, eligibility or execution mutations.
 import {millis} from './robinhood-review.js';
 import {quoteRequestTiming} from './quote-timing.js';
@@ -49,7 +49,7 @@ export function candidateQuotes(snapshot,observations,now=Date.now()){
  if(!Number.isFinite(bid)||!Number.isFinite(ask)||bid<=0||ask<=0||bid>ask)row.reasons.push('INVALID_BOOK');
  else{row.bid=bid;row.ask=ask;row.spread=ask-bid;row.spread_pct=100*(ask-bid)/((ask+bid)/2);if(row.spread>.10+1e-9||row.spread_pct>30+1e-9)row.reasons.push('WIDE_SPREAD');}
  row.status=row.reasons.length?'REQUIRES_RECHECK':'QUOTE_CHECK_PASSED';
- row.premium_status=row.reasons.length?'UNKNOWN':ask<range.ask_min?'BELOW_FLOOR':ask<=range.ask_max?'WITHIN_LIMIT':'ABOVE_LIMIT';
+ row.premium_status=row.reasons.length?'UNKNOWN':ask<range.ask_min?'BELOW_FLOOR':askInRange(ask,range)?'WITHIN_LIMIT':'ABOVE_LIMIT';
  const delta=number(q.delta),gamma=number(q.gamma),theta=number(q.theta);
  row.delta=Number.isFinite(delta)?delta:null;row.gamma=Number.isFinite(gamma)&&gamma>=0?gamma:null;row.theta=Number.isFinite(theta)&&theta<=0?theta:null;
  const signed=Number.isFinite(delta)&&((o.side==='call'&&delta>0&&delta<=1)||(o.side==='put'&&delta<0&&delta>=-1));

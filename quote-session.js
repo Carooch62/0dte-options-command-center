@@ -1,4 +1,4 @@
-import {isolatedQaAskRange} from './contract-ask-range.js?v=20261208-wide-qa';
+import {isolatedQaAskRange} from './contract-ask-range.js?v=20261209-uncapped-qa';
 // Tab-scoped recovery only: never persist credentials, accounts or holdings.
 import {candidateQuotes,providerBookEvidence} from './candidate-quotes.js';
 import {quoteRequestTiming} from './quote-timing.js';

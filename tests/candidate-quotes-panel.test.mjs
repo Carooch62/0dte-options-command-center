@@ -331,7 +331,7 @@ test('isolated export matches the rendered winner and original receipt, omitting
  const context={scan_id:'test-render',bar_end:generated_at,bar_complete:true,execution_state:'TRIGGERED',
   setup_qualified:true,direction:'UP',side:'call',dte:0,near_atm:true,volume:40,
   qualification_checks:{current_session_data:true,direction_confirmed:true,momentum_confirmed:true,catalyst_confirmed:true},qualification_reasons:[]};
- const batch={...emptyTestBatch('test-render',generated_at),qa_ask_range:{ask_min:.1,ask_max:1},candidates:[{ticker,options:[{contract_id,strike:778,side:'call',expiry,scanner_ask:.85,setup_context:context}]}],included_contracts:1,total_contracts:1,qualifying_contracts:1};
+ const batch={...emptyTestBatch('test-render',generated_at),qa_ask_range:{ask_min:0,ask_max:null},candidates:[{ticker,options:[{contract_id,strike:778,side:'call',expiry,scanner_ask:1.85,setup_context:context}]}],included_contracts:1,total_contracts:1,qualifying_contracts:1};
  const health={...testHealth(batch),session_open_at:datetime(open),session_close_at:datetime(close)};
  const revision='sha256:'+'b'.repeat(64);
  const h=await harness([Response.json(health),Response.json(batch)],new Map(),false,()=>true,true,{environment:'isolated_test',build_sha:'a'.repeat(40)},now,revision);
@@ -341,25 +341,25 @@ test('isolated export matches the rendered winner and original receipt, omitting
  const pack={format:'robinhood-research-v1',coverage_mode:'observations_only',retrieved_at:datetime(now),accounts:[],bars:[],
   observations:[{instrument:{id,chain_symbol:ticker,strike_price:'778',type:'call',expiration_date:expiry,
    trade_value_multiplier:'100',state:'active',tradability:'tradable',sellout_datetime:datetime(close-1000)},
-   quote:{instrument_id:id,bid_price:'.84',ask_price:'.86',ask_size:2,bid_size:1,updated_at:datetime(now-2),delta:'.40',theta:'-.01'},received_at:datetime(now)}]};
+   quote:{instrument_id:id,bid_price:'1.84',ask_price:'1.86',ask_size:2,bid_size:1,updated_at:datetime(now-2),delta:'.40',theta:'-.01'},received_at:datetime(now)}]};
  await h.load('research',pack);
  assert.equal(button.disabled,false,h.get('status').textContent+' || '+h.get('quote-summary').textContent);
  button.onclick();
  assert.equal(h.downloads[0].name,'isolated-displayed-suggestion.json');
  const output=await h.downloads[0].blob.text(), file=JSON.parse(output);
  assert.equal(output.includes(id),false);
- assert.match(h.get('quote-summary').textContent,/SPY:.*778\.0 · ask \$0\.86/);
- assert.equal(file.display.displayed_ask,.86);assert.equal(file.quote.ask,.86);
+ assert.match(h.get('quote-summary').textContent,/SPY:.*778\.0 · ask \$1\.86/);
+ assert.equal(file.display.displayed_ask,1.86);assert.equal(file.quote.ask,1.86);
  assert.equal(file.quote.observed_at,datetime(now-2));assert.equal(file.quote.received_at,datetime(now));
  assert.equal(file.display.filters.expiry_window,'0_14_research');assert.equal(file.display.scan_revision,revision);
  // The actual test exporter never guesses the fee schedule or future trading dates.
  assert.equal(file.round_trip_fees_per_contract,null);assert.deepEqual(file.future_sessions,[]);
  assert.ok(h.calls.every(r=>!r[0].startsWith('/private/')));
- assert.deepEqual({ask_min:file.display.filters.ask_min,ask_max:file.display.filters.ask_max},{ask_min:.10,ask_max:1});
- assert.match(h.get('qa-band-description').textContent,/\$0\.10–\$1\.00/);
- assert.deepEqual(restoreSession(h.storage.get(SESSION_KEY),now).scanner.qa_ask_range,{ask_min:.10,ask_max:1});
+ assert.deepEqual({ask_min:file.display.filters.ask_min,ask_max:file.display.filters.ask_max},{ask_min:0,ask_max:null});
+ assert.match(h.get('qa-band-description').textContent,/any valid positive ask/);
+ assert.deepEqual(restoreSession(h.storage.get(SESSION_KEY),now).scanner.qa_ask_range,{ask_min:0,ask_max:null});
  const frozen=freezeSuggestion(file,now);
- assert.equal(frozen.entry_quote.ask,.86);assert.equal(frozen.scan_revision,revision);
+ assert.equal(frozen.entry_quote.ask,1.86);assert.equal(frozen.scan_revision,revision);
  assert.equal(h.get('book-capture-clock').hidden,true);
  assert.match(h.get('test-suggestion-clock').textContent,/5m 15:10:05\.000–15:11:05\.000 UPCOMING/);
  assert.deepEqual(displayedSuggestionWindows(file),frozen.checkpoints.filter(x=>['5','10','15'].includes(x.key)));

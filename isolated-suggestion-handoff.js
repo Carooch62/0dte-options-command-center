@@ -1,5 +1,5 @@
 import {validIsolatedRevision} from './private-candidates.js';
-import {askInRange,quoteBatchAskRange} from './contract-ask-range.js?v=20261208-wide-qa';
+import {askInRange,quoteBatchAskRange} from './contract-ask-range.js?v=20261209-uncapped-qa';
 // Test-only capture adapter. The renderer supplies the same object it displayed;
 // this code never picks, ranks or substitutes another contract.
 const instant=v=>typeof v==='string'&&/(?:Z|[+-]\d{2}:\d{2})$/.test(v)?Date.parse(v):NaN;

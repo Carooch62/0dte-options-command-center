@@ -1,4 +1,4 @@
-import {ISOLATED_QA_ASK_RANGE,isolatedQaAskRange,askInRange} from './contract-ask-range.js?v=20261208-wide-qa';
+import {ISOLATED_QA_UNCAPPED,isolatedQaAskRange,askInRange} from './contract-ask-range.js?v=20261209-uncapped-qa';
 // Private, read-only candidate projection and exact provider metadata matching.
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const num=v=>typeof v==='number'||typeof v==='string'&&v.trim()!==''?Number(v):NaN;
@@ -13,7 +13,7 @@ export function contractRequest(body){
 }
 export function projectCandidates(snapshot,{environment='production',source='main / market-dashboard.json'}={}){
  if(!Array.isArray(snapshot?.candidates)||!Number.isFinite(Date.parse(snapshot.generated_at)))throw Error('Scanner snapshot is invalid');
- const qa=environment==='isolated_test'?ISOLATED_QA_ASK_RANGE:null;
+ const qa=environment==='isolated_test'?ISOLATED_QA_UNCAPPED:null;
  const selected=[],seen=new Set(),groups=[];let total=0,priceQualifying=0,eligible=0;
  for(const c of snapshot.candidates){
   const screened=[];
@@ -51,7 +51,7 @@ export function projectCandidates(snapshot,{environment='production',source='mai
  const sameDayCoverage=environment==='isolated_test'&&coverageKeys.some(key=>Object.hasOwn(coverage??{},key))
   ? Object.fromEntries(coverageKeys.map(key=>[key,coverage[key]??0]))
   : null;
- return {format:'candidate-identities-v1',selection_policy:'private-delta-handoff-v2',environment,source,generated_at:snapshot.generated_at,scan_id:snapshot.scan_id??null,market_session:snapshot.market_session??null,...(qa?{qa_ask_range:qa}:{}),candidates:selected,...(sameDayCoverage?{same_day_chain_coverage:sameDayCoverage}:{}),setup_rejection_counts,scanned_contracts:total,price_qualifying_contracts:priceQualifying,research_rejected_contracts:priceQualifying-eligible,total_contracts:eligible,qualifying_contracts:eligible,included_contracts:selected.length,omitted_contracts:eligible-selected.length,max_per_ticker:2,selection:`Research ask ${qa?"$0.10–$1.00 (isolated QA only)":"> $0 and <= $0.30"}; published quote, volume >=20, near-ATM and usable-spread checks required; missing public delta awaits private verification; DTE 0–14. At most 2 per ticker, using scanner ticker order and published contract scores. Live quote and trading eligibility remain separate.`,ranking_effect:'NONE'};
+ return {format:'candidate-identities-v1',selection_policy:'private-delta-handoff-v2',environment,source,generated_at:snapshot.generated_at,scan_id:snapshot.scan_id??null,market_session:snapshot.market_session??null,...(qa?{qa_ask_range:qa}:{}),candidates:selected,...(sameDayCoverage?{same_day_chain_coverage:sameDayCoverage}:{}),setup_rejection_counts,scanned_contracts:total,price_qualifying_contracts:priceQualifying,research_rejected_contracts:priceQualifying-eligible,total_contracts:eligible,qualifying_contracts:eligible,included_contracts:selected.length,omitted_contracts:eligible-selected.length,max_per_ticker:2,selection:`Research ask ${qa?"any finite positive ask (isolated QA only)":"> $0 and <= $0.30"}; published quote, volume >=20, near-ATM and usable-spread checks required; missing public delta awaits private verification; DTE 0–14. At most 2 per ticker, using scanner ticker order and published contract scores. Live quote and trading eligibility remain separate.`,ranking_effect:'NONE'};
 }
 
 export function validateBatch(s){

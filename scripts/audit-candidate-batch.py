@@ -49,7 +49,7 @@ def audit(snapshot, batch):
     private = policy == 'private-delta-handoff-v2'
     wide = 'qa_ask_range' in batch
     if wide and (not private or batch.get('environment') != 'isolated_test' or
-                 batch.get('qa_ask_range') != {'ask_min': .10, 'ask_max': 1}):
+                 batch.get('qa_ask_range') not in ({'ask_min': .10, 'ask_max': 1}, {'ask_min': 0, 'ask_max': None})):
         raise ValueError('Invalid isolated QA ask range')
     counts, seen, ranked, groups, conflicts, raw_failures = Counter(), {}, [], [], [], []
     screens = ('quote_valid', 'near_atm', 'usable_spread') if private else ('quote_valid', 'near_atm', 'delta_ok', 'usable_spread')
@@ -75,7 +75,7 @@ def audit(snapshot, batch):
             seen[key] = signature
             counts['scanned_contracts'] += 1
             ask = numeric(option.get('ask'))
-            if ask is None or not (.10 <= ask <= 1 if wide else 0 < ask <= .30):
+            if ask is None or not (ask > 0 if wide and batch['qa_ask_range']['ask_max'] is None else .10 <= ask <= 1 if wide else 0 < ask <= .30):
                 continue
             counts['price_qualifying_contracts'] += 1
             if private and row.get('direction') in ('UP', 'DOWN') and option.get('side') != ('call' if row['direction'] == 'UP' else 'put'):
