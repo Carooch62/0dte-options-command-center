@@ -5,7 +5,7 @@ import {quoteBatchAskRange} from '../contract-ask-range.js';
 import {candidateQuotes} from '../candidate-quotes.js';
 import {privateSetupCheck,qualificationNextAction} from '../private-setup-check.js';
 import {bestVerifiedContract} from '../private-contract-rank.js';
-import {makeSuggestionHandoff} from '../isolated-suggestion-handoff.js';
+import {makeSuggestionHandoff,displayedSuggestionWindows} from '../isolated-suggestion-handoff.js';
 import {freezeSuggestion} from '../scripts/suggestion-capture.mjs';
 import {validateRobinhoodPack} from '../robinhood-review.js';
 import {isolatedBatchLoader,isolatedPacketLoader} from '../private-candidates.js';
@@ -29,7 +29,7 @@ async function harness(responses=[],storage=new Map(),prime=true,consent=()=>tru
    session_open_at:new Date(stamp-30_000).toISOString(),session_close_at:new Date(stamp+180_000).toISOString(),...health},batch});
  };
  const sessionStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
- new Function('document','fetch','setInterval','candidateQuotes','validateRobinhoodPack','isolatedPacketLoader','quoteGuidance','appendQuoteEvidence','quoteEvidenceInput','scannerFromEvidencePacket','validationTiming','SESSION_KEY','sessionPayload','restoreSession','sessionStorage','confirm','quoteRequestTiming','requestJSON','safeRequestAttempts','captureWindows','captureAction','privateSetupCheck','qualificationNextAction','bestVerifiedContract','makeSuggestionHandoff','quoteBatchAskRange','URL','setTimeout','Date','location',build?source.replace('__ISOLATED_BUILD_SHA__',build.build_sha):source)({getElementById:get,createElement:node},fetch,fn=>tick=fn,candidateQuotes,validateRobinhoodPack,reader=>isolatedPacketLoader(reader,()=>HarnessDate.now()),quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,SESSION_KEY,sessionPayload,restoreSession,sessionStorage,consent,quoteRequestTiming,(url,options,ms)=>requestJSON(url,options,ms,fetch),safeRequestAttempts,captureWindows,captureAction,privateSetupCheck,qualificationNextAction,bestVerifiedContract,makeSuggestionHandoff,quoteBatchAskRange,{createObjectURL:blob=>{downloads.push({blob});return 'blob:mock';},revokeObjectURL(){}},()=>{},HarnessDate,{hostname:preview?'0dte-options-command-center-test.h69htk56cq.workers.dev':'example.test'});
+ new Function('document','fetch','setInterval','candidateQuotes','validateRobinhoodPack','isolatedPacketLoader','quoteGuidance','appendQuoteEvidence','quoteEvidenceInput','scannerFromEvidencePacket','validationTiming','SESSION_KEY','sessionPayload','restoreSession','sessionStorage','confirm','quoteRequestTiming','requestJSON','safeRequestAttempts','captureWindows','captureAction','privateSetupCheck','qualificationNextAction','bestVerifiedContract','makeSuggestionHandoff','displayedSuggestionWindows','quoteBatchAskRange','URL','setTimeout','Date','location',build?source.replace('__ISOLATED_BUILD_SHA__',build.build_sha):source)({getElementById:get,createElement:node},fetch,fn=>tick=fn,candidateQuotes,validateRobinhoodPack,reader=>isolatedPacketLoader(reader,()=>HarnessDate.now()),quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,SESSION_KEY,sessionPayload,restoreSession,sessionStorage,consent,quoteRequestTiming,(url,options,ms)=>requestJSON(url,options,ms,fetch),safeRequestAttempts,captureWindows,captureAction,privateSetupCheck,qualificationNextAction,bestVerifiedContract,makeSuggestionHandoff,displayedSuggestionWindows,quoteBatchAskRange,{createObjectURL:blob=>{downloads.push({blob});return 'blob:mock';},revokeObjectURL(){}},()=>{},HarnessDate,{hostname:preview?'0dte-options-command-center-test.h69htk56cq.workers.dev':'example.test'});
  const load=async(id,data)=>get(id).onchange({target:{files:[{size:100,text:async()=>JSON.stringify(data)}]}});
  const id='bbdbf613-f3e0-4f68-9cc7-fc090ca84e24';const now=new Date().toISOString();
  if(prime){await load('scanner',{candidates:[{ticker:'SPY',options:[{strike:778,side:'call',expiry:'2026-10-12'}]}]});
@@ -359,6 +359,9 @@ test('isolated export matches the rendered winner and original receipt, omitting
  assert.deepEqual(restoreSession(h.storage.get(SESSION_KEY),now).scanner.qa_ask_range,{ask_min:.10,ask_max:1});
  const frozen=freezeSuggestion(file,now);
  assert.equal(frozen.entry_quote.ask,.86);
+ assert.equal(h.get('book-capture-clock').hidden,true);
+ assert.match(h.get('test-suggestion-clock').textContent,/5m 15:10:05\.000–15:11:05\.000 UPCOMING/);
+ assert.deepEqual(displayedSuggestionWindows(file),frozen.checkpoints.filter(x=>['5','10','15'].includes(x.key)));
  await h.load('scanner',batch);
  await h.load('research',pack);
  assert.equal(button.disabled,true);

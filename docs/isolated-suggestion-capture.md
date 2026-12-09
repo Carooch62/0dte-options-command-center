@@ -30,5 +30,8 @@ This draft has a browser-to-CLI fixture test. Before live acceptance, check one 
 
 The preview-only packet route resolves the public isolated branch once, then reads health and candidates from that exact commit. It refuses older, mismatched, closed or unavailable packets rather than splicing data across revisions. Prior observations remain in the test tab, but cannot arm an export unless a current pinned packet has been loaded there.
 
+### Suggestion capture clock
+Use the absolute UTC windows displayed after exporting the isolated suggestion, or read `checkpoints` in its frozen artifact. They start five, ten and fifteen minutes after the later of the displayed time and entry receipt, and stop at the session close or instrument deadline. Both timestamps must fall within the window. The first-passing-book countdown is not a suggestion capture clock. The page schedules no requests and does not certify capture; the offline checker decides.
+
 ### Isolated QA ask band
 New isolated scan packets record an inclusive $0.10–$1.00 per-share ask band. Both the public identity projection and the exact broker quote review enforce it; captures freeze the applied band. Legacy packets retain their original narrow band and must not be relabeled. This is a test protocol, not a dashboard cost default or a production eligibility change. Any future dashboard integration must use the current editable minimum and maximum, with regressions across multiple ranges.

@@ -3,6 +3,20 @@ import {askInRange,quoteBatchAskRange} from './contract-ask-range.js?v=20261208-
 // this code never picks, ranks or substitutes another contract.
 const instant=v=>typeof v==='string'&&/(?:Z|[+-]\d{2}:\d{2})$/.test(v)?Date.parse(v):NaN;
 const version='isolated-private-top-v1';
+export const SUGGESTION_MINUTES=Object.freeze([5,10,15]);
+// Same inclusive windows in the browser and offline freezer.
+export function suggestionIntradayWindows(decision,close,deadline){
+ if(!Number.isFinite(decision)||!Number.isFinite(close)||!(Number.isFinite(deadline)||deadline===-Infinity))return [];
+ return SUGGESTION_MINUTES.flatMap(minutes=>{
+  const from=decision+minutes*60_000,to=Math.min(from+60_000,close-1,deadline-1);
+  return from<=to?[{key:String(minutes),from:new Date(from).toISOString(),to:new Date(to).toISOString()}]:[];
+ });
+}
+export function displayedSuggestionWindows(payload){
+ const rendered=instant(payload?.display?.rendered_at),received=instant(payload?.quote?.received_at);
+ if(!Number.isFinite(rendered)||!Number.isFinite(received))return [];
+ return suggestionIntradayWindows(Math.max(rendered,received),instant(payload?.display?.session?.close_at),instant(payload?.trade_by));
+}
 export function makeSuggestionHandoff({batch,winner,context,observations,displayAsk,build,renderedAt}){
  const range=quoteBatchAskRange(batch);
  const time=instant(renderedAt),generated=instant(batch?.generated_at),bar=instant(context?.bar_end);

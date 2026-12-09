@@ -60,7 +60,7 @@
 <button id="resolve" aria-describedby="resolve-help" disabled>Match contracts and fetch live quotes</button>
 <p id="resolve-help" class="control-help">Load a batch first.</p>
 <p id="validation-clock" aria-live="off">Validation clock starts after the first passing fetched quote.</p>
-<details><summary>Capture countdowns by contract</summary><div id="capture-windows" aria-live="off"></div><p class="muted">Refresh while a window is open and check for CAPTURED. If the provider timestamp is before the target, refresh again before the window closes. Failed checks stay excluded. No contract quote received can also mean a failed request or missing contract; review request diagnostics. Provider timestamps outside the window stay excluded; the clock never restarts to fill gaps.</p></details>
+<details id="book-capture-clock"><summary>Capture countdowns by contract</summary><div id="capture-windows" aria-live="off"></div><p class="muted">Refresh while a window is open and check for CAPTURED. If the provider timestamp is before the target, refresh again before the window closes. Failed checks stay excluded. No contract quote received can also mean a failed request or missing contract; review request diagnostics. Provider timestamps outside the window stay excluded; the clock never restarts to fill gaps.</p></details>
 <p id="snapshot-info" role="status">No scanner snapshot loaded.</p>
 <details>
 <summary>Snapshot imports and staging fallback</summary>
@@ -109,6 +109,7 @@ If a request reports that sign-in or renewal is required, <a href="/private/plai
 <h2>Contract checks</h2>
 <p id="quote-summary" role="status">No quotes checked.</p>
 <button id="export-test-suggestion" type="button" hidden disabled>Export displayed test suggestion</button>
+<p id="test-suggestion-clock" aria-live="off" hidden>Export the displayed suggestion to see its capture windows. A countdown does not verify a quote.</p>
 <label>
 <input id="verified-only" type="checkbox"> <span id="qa-band-checkbox">Show only fresh quotes within $0.10–$0.30</span></label>
 <div class="scroll">
@@ -128,7 +129,7 @@ If a request reports that sign-in or renewal is required, <a href="/private/plai
 </table>
 </div>
 </section>
-<script type="module" src="./candidate-quotes-panel.js?v=20261208-wide-qa">
+<script type="module" src="./candidate-quotes-panel.js?v=20261209-suggestion-clock">
 </script>
 </body>
 </html>

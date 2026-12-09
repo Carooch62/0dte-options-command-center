@@ -1,5 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {displayedSuggestionWindows} from '../isolated-suggestion-handoff.js';
+import {captureWindows} from '../quote-evidence.js';
 import {freezeSuggestion,matchCheckpoints} from '../scripts/suggestion-capture.mjs';
 
 const instant = text => Date.parse(text);
@@ -41,6 +43,20 @@ test('accepts same exact contract within both clocks; selects first receipt, not
  assert.deepEqual(r.diagnostics,{'5':'CAPTURED','10':'MISSING','15':'MISSING',CLOSE:'CAPTURED'});
  assert.equal(r.benchmark.markouts['5'].bid,.25);assert.equal(r.markouts.CLOSE.bid,.30);
  assert.deepEqual(Object.keys(r.benchmark.markouts),['5']);
+});
+test('render offset cannot turn an early book-timer sample into suggestion evidence',()=>{
+ const h=input({quote:book('2026-12-09T15:00:00Z','2026-12-09T15:00:01Z')});
+ Object.assign(h.display,{generated_at:'2026-12-09T15:00:00Z',bar_end:'2026-12-09T15:00:00Z',rendered_at:'2026-12-09T15:00:31Z'});
+ const early=book('2026-12-09T15:05:05Z','2026-12-09T15:05:06Z');
+ const onTime=book('2026-12-09T15:05:31Z','2026-12-09T15:05:32Z');
+ const f=freezeSuggestion(h,instant(h.display.rendered_at));
+ const window=displayedSuggestionWindows(h)[0];
+ assert.equal(window.from,'2026-12-09T15:05:31.000Z');
+ assert.deepEqual(window,f.checkpoints[0]);
+ assert.equal(captureWindows([h.quote,early],instant('2026-12-09T15:07:00Z'))[0].state,'CAPTURED');
+ assert.equal(matchCheckpoints(f,[early],after).diagnostics['5'],'MISSING');
+ assert.equal(matchCheckpoints(f,[early,onTime],after).diagnostics['5'],'CAPTURED');
+ assert.deepEqual(displayedSuggestionWindows({...h,trade_by:'2026-12-09T15:05:31Z'}),[]);
 });
 test('when quotes tied by clocks disagree, refuses to select even a favorable bid',()=>{
  const f=freezeSuggestion(input(),now);

@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
-export const MINUTES = Object.freeze([5, 10, 15]);
+import {SUGGESTION_MINUTES,suggestionIntradayWindows} from '../isolated-suggestion-handoff.js';
+export const MINUTES = SUGGESTION_MINUTES;
 const MINUTE = 60_000, MAX_SCAN_AGE = 8 * MINUTE;
 const clock = value => typeof value === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(value) ? Date.parse(value) : NaN;
 const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -80,11 +81,7 @@ export function freezeSuggestion(input, now = Date.now()) {
  const tradeBy=clock(input.trade_by), decision=entry ? Math.max(at,clock(entry.received_at)) : at;
  const dateLimit=Number.isFinite(tradeBy) ? tradeBy : -Infinity;
  const executable=entry && decision<dateLimit && entry.ask>=f.ask_min && entry.ask<=f.ask_max ? entry : null;
- const checkpoints=[];
- for(const m of MINUTES) {
-  const goal=decision+m*MINUTE, end=Math.min(goal+MINUTE,close-1,dateLimit-1);
-  if(goal<=end) checkpoints.push({key:String(m), from:stamp(goal), to:stamp(end)});
- }
+ const checkpoints=suggestionIntradayWindows(decision,close,dateLimit);
  const on=[['CLOSE',stock],['NEXT_CLOSE',sessions[0]],['FIFTH_CLOSE',sessions[4]]];
  const expirationSession=sessions.find(s=>s.date===c.expiry);
  if(dte>0 && expirationSession && (!sessions[4] || expirationSession.date<sessions[4].date)) on.push(['EXPIRY_CLOSE',expirationSession]);
