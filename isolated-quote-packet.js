@@ -15,8 +15,10 @@ async function json(fetcher,url,limit,label){
  try{return await readJson(fetcher,url,limit);}catch{throw new PacketUnavailable(label);}
 }
 async function readJson(fetcher,url,limit){
+ // Older Workers compatibility dates reject redirect:'error' before fetch.
+ // Manual mode plus the 2xx check below rejects redirects without following them.
  const res=await fetcher(url,{headers:{Accept:'application/json','User-Agent':'0DTE-isolated-preview'},
-  redirect:'error',signal:AbortSignal.timeout(8000)});
+  redirect:'manual',signal:AbortSignal.timeout(8000)});
  if(!res?.ok||!res.body||Number(res.headers.get('content-length'))>limit)throw Error('Public packet input unavailable');
  const reader=res.body.getReader(), decoder=new TextDecoder();
  let size=0,text='';

@@ -12,6 +12,7 @@ function fixture({ref=head,h=health,b=batch,readTime=()=>at}={}){
  const read=createIsolatedPacketReader(async (url,options)=>{
   urls.push(url);
   assert.equal(options.headers.Authorization,undefined);
+  assert.equal(options.redirect,'manual');
   return Response.json(url.includes('/git/ref/')?ref:url.endsWith('/scan-health.json')?h:b);
  },readTime);
  return {read,urls};
@@ -56,4 +57,14 @@ test('failure reason is stable on retries and never includes the underlying exce
  await assert.rejects(mismatch.read,{code:'PAIR_INVALID'});
  const stale=fixture({readTime:()=>at+9*60000});
  await assert.rejects(stale.read,{code:'STALE'});
+});
+
+test('older Worker-compatible manual redirect mode refuses redirect responses',async()=>{
+ let attempts=0;
+ const read=createIsolatedPacketReader(async(_url,options)=>{
+  attempts++;assert.equal(options.redirect,'manual');
+  return Response.redirect('https://example.test/not-an-approved-source');
+ },()=>at);
+ await assert.rejects(read,{code:'REF_READ'});
+ assert.equal(attempts,1);
 });
