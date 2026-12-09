@@ -12,24 +12,32 @@ class PacketUnavailable extends Error {
 }
 export const isolatedPacketFailureCode=error=>error instanceof PacketUnavailable?error.code:'UNAVAILABLE';
 async function json(fetcher,url,limit,label){
- try{return await readJson(fetcher,url,limit);}catch{throw new PacketUnavailable(label);}
+ try{return await readJson(fetcher,url,limit,label);}catch(error){
+  if(error instanceof PacketUnavailable)throw error;
+  throw new PacketUnavailable(label+'_FETCH');
+ }
 }
-async function readJson(fetcher,url,limit){
+async function readJson(fetcher,url,limit,label){
  // Older Workers compatibility dates reject redirect:'error' before fetch.
  // Manual mode plus the 2xx check below rejects redirects without following them.
  const res=await fetcher(url,{headers:{Accept:'application/json','User-Agent':'0DTE-isolated-preview'},
   redirect:'manual',signal:AbortSignal.timeout(8000)});
- if(!res?.ok||!res.body||Number(res.headers.get('content-length'))>limit)throw Error('Public packet input unavailable');
+ if(!res?.ok){
+  const suffix=({301:'REDIRECT',302:'REDIRECT',303:'REDIRECT',307:'REDIRECT',308:'REDIRECT',403:'FORBIDDEN',404:'NOT_FOUND',429:'RATE_LIMIT'})[res?.status]??'HTTP';
+  throw new PacketUnavailable(label+'_'+suffix);
+ }
+ if(!res.body||Number(res.headers.get('content-length'))>limit)throw new PacketUnavailable(label+'_BODY');
  const reader=res.body.getReader(), decoder=new TextDecoder();
  let size=0,text='';
  try{
   while(true){
    const {done,value}=await reader.read();if(done)break;
-   size+=value.byteLength;if(size>limit)throw Error('Public packet input too large');
+   size+=value.byteLength;if(size>limit){await reader.cancel().catch(()=>{});throw Error('Public packet input too large');}
    text+=decoder.decode(value,{stream:true});
   }
   return JSON.parse(text+decoder.decode());
- }finally{await reader.cancel().catch(()=>{});}
+ }catch{throw new PacketUnavailable(label+'_BODY');}
+ finally{try{reader.releaseLock();}catch{}}
 }
 export function createIsolatedPacketReader(fetcher,now=Date.now){
  let ready=null, failure=null, latest=null;

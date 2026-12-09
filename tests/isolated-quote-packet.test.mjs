@@ -51,7 +51,7 @@ test('simultaneous reads own their fetches and reuse only settled packets',async
 test('failure reason is stable on retries and never includes the underlying exception',async()=>{
  let attempts=0;
  const read=createIsolatedPacketReader(async()=>{attempts++;throw Error('internal URL or transport detail');},()=>at);
- for(let i=0;i<2;i++)await assert.rejects(read,{code:'REF_READ',message:'Isolated packet unavailable'});
+ for(let i=0;i<2;i++)await assert.rejects(read,{code:'REF_READ_FETCH',message:'Isolated packet unavailable'});
  assert.equal(attempts,1);
  const mismatch=fixture({b:{...batch,scan_id:'test-other'}});
  await assert.rejects(mismatch.read,{code:'PAIR_INVALID'});
@@ -65,6 +65,11 @@ test('older Worker-compatible manual redirect mode refuses redirect responses',a
   attempts++;assert.equal(options.redirect,'manual');
   return Response.redirect('https://example.test/not-an-approved-source');
  },()=>at);
- await assert.rejects(read,{code:'REF_READ'});
+ await assert.rejects(read,{code:'REF_READ_REDIRECT'});
  assert.equal(attempts,1);
+});
+
+test('upstream refusal identifies the stage without disclosing the response',async()=>{
+ const read=createIsolatedPacketReader(async()=>new Response('not safe to expose',{status:403}),()=>at);
+ await assert.rejects(read,{code:'REF_READ_FORBIDDEN',message:'Isolated packet unavailable'});
 });
