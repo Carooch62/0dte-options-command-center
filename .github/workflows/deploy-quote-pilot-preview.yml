@@ -28,7 +28,11 @@ jobs:
           node scripts/build-assets.mjs
           rm public/index.html
           printf '/ /dashboard_liquid.html?live-quotes=demo 302\n' > public/_redirects
-          printf '/*\n  X-Robots-Tag: noindex\n  Content-Security-Policy: connect-src '\\''none'\\''\n' > public/_headers
+          cat > public/_headers <<'HEADERS'
+          /*
+            X-Robots-Tag: noindex
+            Content-Security-Policy: connect-src 'none'
+          HEADERS
       - name: Deploy assets-only test Worker
         run: npx --yes wrangler@4 deploy --config wrangler.quote-pilot.toml
         env:
@@ -38,5 +42,5 @@ jobs:
         run: |
           url=https://0dte-scanner-quote-pilot.h69htk56cq.workers.dev
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 "$url/dashboard-live-quotes.js" | grep 'Simulated quote test'
-          curl --silent --show-error --dump-header - --output /dev/null "$url/" | grep -i '^location: /dashboard_liquid.html?live-quotes=demo'
+          curl --fail --silent --show-error --location --dump-header - --output /dev/null "$url/" | grep -Fi "connect-src 'none'"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$url/private/plaid/robinhood/status")" = 404
