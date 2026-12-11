@@ -597,3 +597,153 @@ by their separate prospective/live evidence. No production scores, eligibility,
 alerts, trades, or unrelated automations changed. The official NYSE calendar
 has regular November 24–25 sessions, Thanksgiving closure November 26 and a
 November 27 close at 13:00 ET for equities (13:15 for eligible options).
+
+### November 30 closing review follow-up — evidence-only review
+
+The completed November 30 regular-session closing review found no supported
+production scoring or alert change. Public scan receipts show 80 generated
+snapshots through 21:07:50Z. The latest validated health was DEGRADED:
+198/202 stock rows, 13 SUCCESS of 76 attempted option chains, 62
+EMPTY_UNVERIFIED and one SOURCE_FAILURE. The same-day verified-delta count
+was zero in receipts that reported it; the final receipt omits that count.
+Do not interpret the unreported count as zero. A separate
+`data/closing-evidence/2026-11-30.json` file was not published at the
+16:34 ET check. Missing final bars and provider/source clocks remain missing,
+not retroactively available before entry. The public option-observation file
+still ends on November 18, so it cannot establish November 30 missed
+qualified contracts or false signals. These are public delayed/research
+coverage findings, not private live broker quote acceptance.
+
+The supported `staging-next-20261117` health file still identifies a November
+19 collection (19:05:39Z); its IWM control report was checked November 28
+and has zero coverage-eligible sessions. Do not count the workflow schedule or
+an off-hours skip as a fresh OPEN packet. Keep public 5/15/30 research outcomes
+separate from private 5/10/15 quote evidence. Next: diagnose the high
+EMPTY_UNVERIFIED chain fraction under the existing source-recovery work,
+collect original post-close clocks, and verify future staging OPEN packets.
+U01 live-broker renewal and U03/U04 prospective strategy acceptance remain
+independent gates. This ledger note is prepared in a review branch only; it
+is not a deployed fix or live-verified improvement. No account activity,
+private quote details, scores, thresholds, eligibility or alerts are changed.
+
+### December 1 closing review follow-up — evidence-only review
+
+The completed regular-session review did not establish public point-in-time
+setup/outcome evidence supporting a production algorithm change. Private
+account activity is intentionally omitted. On main, the last published
+validated scan was generated at 20:57:28Z and remained DEGRADED: 205/209 stock
+rows, four SUCCESS of 76 attempted option chains and 72 EMPTY_UNVERIFIED.
+The 78 December 1 public scan receipts do not report a same-day verified-delta
+count; missing is not zero. Main's public option-observation file still ends
+November 18. A distinct December 1 closing-evidence file was unavailable at
+the 17:23 ET check, so final-bar and source-clock completeness cannot be
+inferred. Later post-close observations must not be moved before entry.
+
+An owner-retained private 5/10/15 quote research cohort exists separately;
+it lacks stock-setup confirmation and does not establish eligible missed
+trades or realized returns. Do not combine it with public 5/15/30 research
+outcomes or publish its contract/price details. Supported staging health still
+points to the November 19 19:05:39Z collection; the IWM control report checked
+November 28 has zero coverage-eligible sessions. A schedule is not a fresh
+OPEN packet. The public source-recovery and original-clock collection work
+remains prioritized under existing A06/U01/U03/U04 gates. Diagnose the
+EMPTY_UNVERIFIED cause before changing request budgets, eligibility, scoring
+or alerts. This is a review-branch ledger update only, not a tested code fix,
+deployment or live verification. No trading or production behavior changed.
+
+### December 2 closing review follow-up — evidence-only review
+
+The completed regular-session review confirmed private broker activity, but no
+account, contract, fill or price details are published here. The last public
+snapshot generated at 20:57:31Z was DELAYED_RESEARCH: 205/210 stock rows;
+8 SUCCESS, 62 EMPTY_UNVERIFIED and 3 SOURCE_FAILURE among 73 attempted
+option chains, with 132 chains not attempted. It retained zero eligible
+contracts in that snapshot, but incomplete coverage does not establish that
+no qualified market opportunities existed. A separate
+`data/closing-evidence/2026-12-02.json` file was absent at the 17:00 ET
+check; the near-close scan's final five-minute bar was not complete. The
+public option-observation file still ends November 18. Do not infer final
+bar outcomes or backdate later quotes, news or source observations into
+pre-entry evidence.
+
+The pre-entry public scan that had actually published before the private
+entry likewise had unverified option-chain coverage for the relevant
+underlying. A later-generated snapshot was not counted merely because its
+source clock preceded the fill. The linked broker read-only path and
+post-close quote were checked privately; neither supplies a timestamped
+pre-entry public option quote or verified net P&L. Private 5/10/15 quote
+research remains separate from public 5/15/30 research outcomes.
+
+Supported `staging-next-20261117` health still identifies its November 19
+19:05:39Z collection. The IWM control report checked November 28 still has
+zero coverage-eligible sessions, with three legacy-spec inputs excluded.
+A scheduled workflow is not a fresh OPEN packet. Prioritize diagnosing the
+EMPTY_UNVERIFIED/source-failure fraction, recording original post-close
+collection clocks, and retaining prospective staging packets. These are
+existing A06/U01/U03/U04 evidence gates, not newly validated algorithm
+changes. The independent live-broker renewal and research acceptance
+checks remain open.
+
+This section is prepared in PR193 for review only. It is documentation,
+not a tested code fix, deployment or live-verified improvement. No trades,
+production scoring, thresholds, eligibility or alert behavior changed.
+
+### December 2 follow-up verification
+
+- **Chain coverage.** [Late main scan](https://github.com/Carooch62/0dte-options-command-center/actions/runs/46968942904): 8 same-day successes, 62 unverified, 3 source failures (73 attempted). [Isolated scan](https://github.com/Carooch62/0dte-options-command-center/actions/runs/46934530453): 9 successes, 62 unverified, 4 source failures (75 attempted). Every one of the 62 unverified chains in each run retained a later-dated contract within 31 days (37 main and 40 isolated within 14 days). The unverified count is not a failed-request count, nor proof of no listed same-day series.
+- **Provider versus processing.** The production run logged Nasdaq adapter `ValueError` for CHA, MAAS, and XLU. A later public control returned no XLU rows with `assetclass=stocks` and returned rows with `assetclass=etf`. The isolated scanner uses core-scan membership to choose the ETF request, which also misclassifies XLK and XLY when selected; the issuer identifies all three as ETFs. The original failed responses were not retained, so the remaining failures cannot be assigned to request, empty table, or payload/parser errors from the logs alone. Test classification and metadata-only diagnostics separately from eligibility; compare same-day coverage with confirmed listed expirations.
+- **Closing evidence.** [Main capture](https://github.com/Carooch62/0dte-options-command-center/actions/runs/46903422464) ran at 09:30 ET and logged `OUTSIDE_CLOSING_CAPTURE_WINDOW`. No later main capture run or December 2 file was present at the follow-up check. The [isolated collector](https://github.com/Carooch62/0dte-options-command-center/actions/runs/46977947662) collected at 16:46:51 ET and published [204 of 204 final bars](https://github.com/Carooch62/0dte-options-command-center/blob/test/post-20261119/data/closing-evidence/2026-12-02.json) with original 16:00 ET bar ends. This is separate test research evidence, not a main publication.
+- **Staging.** The latest [staging run](https://github.com/Carooch62/0dte-options-command-center/actions/runs/46874310445) started at 06:45 ET and skipped collection and publication outside market hours. Next verification requires a current `OPEN` packet with matching run ID and original scan/capture clocks, plus the current IWM control specification. No new eligible session was verified.
+
+Documentation only. No production scoring, thresholds, eligibility or alerts changed.
+
+### December 3 closing review follow-up — evidence only
+
+- **Option coverage:** The [late production scan](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47201347416), generated 20:57:34Z, reported 4 successful, 69 empty/unverified and 2 failed chains of 75 attempted; 30 stock triggers yielded zero verified eligible contracts in that snapshot. Prioritize separating unverified results from provider and parser failures using the existing isolated diagnostics. Do not infer missed trades or adjust gates from these counts.
+- **Closing evidence:** The separate December 3 file was not present on main at follow-up. Inspect collection and publication independently; preserve original timestamps if final bars become available. Near-close scans and later marks cannot replace pre-entry evidence. Retain exact-contract pre-entry bid/ask timestamps only in authorized private storage. Keep private 5/10/15 quote checks separate from public 5/15/30 research outcomes.
+- **Staging:** [Run 47176110085](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47176110085) on supported staging succeeded and published a validated OPEN scan generated 18:39:23Z, with health updated 18:40:23Z on December 3. The IWM report accepted one observation captured at 18:40:24Z; its three horizons were pending at the recorded check and it reported zero coverage-eligible sessions. This verifies fresh collection, not research acceptance, quote renewal or hosted broker authorization.
+- **Release:** [Pages run 47201689432](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47201689432) succeeded independently of this draft. Documentation only; no code fix, deployment, trades, scoring, eligibility or alert changes.
+
+### December 4 closing review follow-up — evidence only
+
+- **Separate chain access from contract qualification.** The [near-close production run](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47423691988) returned 58 successful chains of 73 attempted (14 empty/unverified, one source failure, 127 unattempted). Its delayed-research batch had 8,940 price-screen passes and zero all-screen passes. This is a point-in-time improvement versus December 3, not live quote acceptance, a verified missed opportunity, or a reason to change scoring. Extend the existing offline batch audit on a pinned full snapshot with aggregate failure counts by screen (quote, near-ATM, delta, spread, volume, DTE); label overlapping counts and reconcile the unique rejected total before proposing any behavior change.
+- **Closing evidence.** The separate December 4 final-bar file was unavailable on both main and the isolated test branch at follow-up. The main workflow exists; its schedule does not establish collection or publication. Check actual run and publish logs, and preserve source and collection clocks if bars are recovered. Missing final bars remain incomplete; no post-close data is pre-entry evidence.
+- **Acceptance gates.** The latest supported staging OPEN scan is still [December 3](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47176110085), generated 18:39:23Z; the IWM observation was captured 18:40:24Z and the report still shows zero coverage-eligible sessions. Private quote 5/10/15 checks and public 5/15/30 research remain separate. Hosted broker authorization and live renewal are independently gated.
+- **Release status.** [Pages run 47424031696](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47424031696) succeeded independently of this documentation review. No code fix, deployment, trading, scores, eligibility or alert changes in this entry.
+
+### December 7 closing review follow-up — evidence only
+
+- **Publication:** [Run 47898533321](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47898533321) remained the latest verified main scan at the follow-up check. Snapshot generation was 19:07:23Z, health was updated at 19:08:18Z, and coverage was 11 successful of 75 attempted chains (62 empty/unverified, two source failures). The [next scanner run](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47899488796) had not produced a verified publication. Check scan completion and data publication separately before claiming near-close coverage.
+- **Rejection audit:** That delayed public batch had 8,412 price passes and zero all-screen passes. Main's existing offline audit reconciles aggregate counts but does not report per-screen rejection totals. Extend the already-tracked reporting audit on a pinned full snapshot; the full snapshot could not be retrieved through the repository connector at this check. Do not substitute a delivery projection or infer the main rejection cause from aggregate counts. No eligibility change proposed.
+- **Final bars and staging:** The separate December 7 final-bar file was unavailable on main and the isolated test branch. Keep final bars incomplete and preserve real collection and source clocks if recovered. Supported staging still points to the [December 3 OPEN scan](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47176110085), generated at 18:39:23Z; the IWM report records the 18:40:24Z capture and zero coverage-eligible sessions. Keep public 5/15/30 research and private 5/10/15 quote evidence separate; hosted broker authorization, renewal and research acceptance remain independently gated.
+- **Release:** [Pages run 47898889630](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47898889630) succeeded independently of this draft. This is a documentation-only update; no code fix, production behavior change, or live broker acceptance is claimed.
+
+### December 8 closing review follow-up — suggestion evidence
+
+- **Next action: capture evidence, not change ranking.** The completed review could not verify the original display rank/settings, a timestamped entry ask, and checkpoint bids. An empty strict research batch does not establish that the production display fallback showed nothing. [PR200](https://github.com/Carooch62/0dte-options-command-center/pull/200) already covers offline eligibility and outcome validation; its head passed [scanner/dashboard CI](https://github.com/Carooch62/0dte-options-command-center/actions/runs/48111299440). Do not duplicate it. Next, add test-only capture of the exact contract and terms, scan/build/rank version, display inputs, and source/receipt clocks; retain timestamped ask and predefined bids, deduplicate by stable observation identity, and preserve unavailable checkpoints. Distinguish Watch, Historical, unverified, and replay from as-displayed evidence. Public 5/15/30 research stays separate from private 5/10/15 quote checks. A prospective multi-session comparison on identical dated inputs with chronological holdout and explicit review remains required; no automatic tuning.
+- **Final bars:** [The bounded-retry fix is on main](https://github.com/Carooch62/0dte-options-command-center/commit/01230e0e02a0bb24f0c24a79955efe59cb47a700), but the separate December 8 file remained unavailable on main and the test branch at this check. Verify actual collection, publication, and final-bar coverage with original source and collection clocks. After-hours scans cannot fill pre-entry gaps.
+- **Status:** Supported staging still points to the [December 3 OPEN scan](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47176110085), generated at 18:39:23Z. The IWM report records the 18:40:24Z capture and zero coverage-eligible sessions. [Production Pages](https://github.com/Carooch62/0dte-options-command-center/actions/runs/48167234578) and a separate [isolated test Worker deployment](https://github.com/Carooch62/0dte-options-command-center/actions/runs/48170735974) succeeded; neither is live acceptance of the capture or benchmark. Hosted authorization, live renewal, and research acceptance remain independently gated. This entry updates documentation only; no code, production ranking, eligibility, or alerts changed.
+
+### December 9 closing review follow-up — evidence only
+
+- **Closing reliability (A06):** The dated December 9 final-bar file was not available on main or the isolated test branch at follow-up. [PR195](https://github.com/Carooch62/0dte-options-command-center/pull/195) already merged bounded retries. The [main workflow](https://github.com/Carooch62/0dte-options-command-center/blob/main/.github/workflows/closing-capture.yml) keeps collection separate from publication. No matching capture receipt was found in the checked runs for the late-session main commits; this does not establish whether dispatch, collection or publication failed. Check actual retry/run receipts and original source/collection clocks before deciding on a code fix. Until then, final bars remain incomplete; later evidence is not pre-entry evidence.
+- **Suggestion evidence (U01/U04):** [PR202](https://github.com/Carooch62/0dte-options-command-center/pull/202) is merged only into the isolated test branch and its [test Worker deployment](https://github.com/Carooch62/0dte-options-command-center/actions/runs/48170735974) succeeded. It freezes the rendered isolated contract, settings, build/data revisions and original quote clocks in an opt-in export. [PR203](https://github.com/Carooch62/0dte-options-command-center/pull/203) remains open; [CI passed on its reviewed head](https://github.com/Carooch62/0dte-options-command-center/actions/runs/48200319358). Its pinned production replay is not proof of an as-displayed live suggestion. Next, validate an exact matched OPEN-session capture and timestamped entry ask/checkpoint bids, with missing outcomes preserved. Keep private 5/10/15 checks separate from public 5/15/30 research. Live broker authorization/renewal and multi-session chronological holdout remain separate acceptance gates.
+- **Staging and release:** Supported staging health still references [run 47176110085](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47176110085) with original OPEN generation December 3 at 18:39:23Z and health at 18:40:23Z, not a December 9 collection. [Pages run 48403782808](https://github.com/Carooch62/0dte-options-command-center/actions/runs/48403782808) succeeded for the near-close main revision, independently of test Worker or legacy Cloudflare previews. This update is documentation in draft PR193 only. No production code, scores, gates, alerts, or trades changed.
+
+### December 10 closing review follow-up — evidence only
+
+- **Closing reliability (A06):** December 10's separate closing file was not present on main or isolated test at follow-up; do not treat final bars as complete. [December 9 evidence](https://github.com/Carooch62/0dte-options-command-center/blob/main/data/closing-evidence/2026-12-09.json) did recover 199/199 stock bars in LATE_RECOVERY, collected December 10 at 06:58:57Z, with the original final bar ending December 9 at 21:00Z. This verifies one actual late recovery, not on-time reliability or pre-entry availability. Check December 10's run, collection and publication receipts independently before proposing a second retry fix.
+- **Suggestion evidence (U01/U04):** Keep [isolated capture PR202](https://github.com/Carooch62/0dte-options-command-center/pull/202) and [open, CI-tested replay PR203](https://github.com/Carooch62/0dte-options-command-center/pull/203) distinct. The next acceptance test is one genuine rendered contract in a fresh matching OPEN packet with rank/build/settings, independent timestamped ask and checkpoint bids, and explicit missing-window reporting. Replay and empty delayed batches are not evidence of what was displayed. Keep private 5/10/15 quote checks separate from public 5/15/30 research; no timing rule without multiple sessions, chronological holdout and review.
+- **Release and remaining gates:** [Pages 48646115100](https://github.com/Carooch62/0dte-options-command-center/actions/runs/48646115100) passed independently of the test Worker. Supported staging still shows the [December 3 OPEN packet](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47176110085), generated 18:39:23Z and validated 18:40:23Z. No December 10 staging capture, hosted broker authorization/renewal or prospective research acceptance is implied. Draft ledger only; no code, production gates, scores, alerts or trades changed.
+
+### December 11 closing review follow-up — evidence only
+
+- **Closing reliability (A06):** December 11 final-bar evidence was absent on main and isolated test. [December 10 late recovery](https://github.com/Carooch62/0dte-options-command-center/blob/main/data/closing-evidence/2026-12-10.json) captured 198/198 stock bars at 08:35:45Z December 11, from scan generated 20:57:36Z December 10 with session close at 21:00Z. This is a second documented late recovery, not proof of on-time collection or pre-entry availability. For December 11, check the collector receipt and publication before changing retry logic.
+- **Suggestion capture (U01/U04):** The completed review could not verify a scoreable as-displayed suggestion. Use [PR202's isolated test export](https://github.com/Carooch62/0dte-options-command-center/pull/202) to validate a genuine OPEN-session rendered contract, pinned rank/settings/build and original quote clocks, timestamped entry ask, and checkpoint bids. [PR203](https://github.com/Carooch62/0dte-options-command-center/pull/203) remains an open, CI-tested replay, not live acceptance. Keep private 5/10/15 separate from public 5/15/30. Timing observations are descriptive only; any rule needs multi-session shadow testing against unchanged production, chronological holdout, and approval.
+- **Release and blockers:** [Pages 48877274912](https://github.com/Carooch62/0dte-options-command-center/actions/runs/48877274912) succeeded. Supported staging still reports [December 3 OPEN collection](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47176110085) generated 18:39:23Z and validated 18:40:23Z, not a fresh December 11 packet. Hosted broker authorization/renewal and live research acceptance remain independently gated. This draft ledger update changes no code, production settings, alerts, or orders.
+
+#### Isolated suggestion capture: go/no-go checklist
+
+1. In the authorized private test dashboard during a regular OPEN session, record the rendered suggestion and its exact contract terms, display state, rank, filters, scan ID, and pinned build/data revisions. Stop if the packet is stale or mismatched, or if the card is only Watch, Historical, or unverified. Capture one qualifying example before attempting a larger cohort.
+2. Freeze the same-contract entry ask with provider and receipt times. At 5, 10, and 15 minutes record the same contract's bid, displayed size, and both clocks. A missing or out-of-window bid stays missing; never substitute the last trade, midpoint, or a later quote. Keep this export private and separate from public 5/15/30 observations.
+3. Pass this smoke test only when the export round-trips with the original identity, rank, clocks, and correct checkpoint labels. Report market-hour capture, missing windows, and replay as separate results; a passing smoke test grants no production or multi-session research acceptance.
