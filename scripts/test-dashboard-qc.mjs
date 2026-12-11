@@ -5,6 +5,7 @@ import {readFile,mkdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const allowed=new Set(['dashboard_glass.html','dashboard-app.js','dashboard-logic.js','dashboard-delivery.js','dashboard-mobile.css','connection-ui.css','trade-review.js','signal-checklist.js','refresh-progress.js','brokerage.html','dashboard-broker.js','dashboard-broker-logic.js','brokerage-history.js','execution-evidence.js','robinhood-review.js','robinhood-panel.js','robinhood-connect.js','server-evidence-link.js','private-request.js']);
+for(const asset of ['dashboard_liquid.html','dashboard-clean-app.js','dashboard-live-quotes.js','production-option-suggestions.js','coverage-report.js','contract-watch.js','trade-exit-assistant.js','exit-benchmarks.js','candidate-quotes.js','quote-timing.js'])allowed.add(asset);
 const server=createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,'http://localhost').pathname.slice(1);
@@ -29,6 +30,39 @@ try{
  assert.match(await brokerage.locator('#server-evidence-export').innerText(),/2026-11-18 UTC/);
  assert.ok(await brokerage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'brokerage page overflow');
  await brokerage.close();
+
+ const demo=await browser.newPage({viewport:{width:390,height:844}});
+ const errors=[],outbound=[];
+ demo.on('pageerror',error=>errors.push(error.message));
+ await demo.route('https://**/*',route=>{outbound.push(route.request().url());return route.abort();});
+ await demo.route('**/private/**',route=>{outbound.push(route.request().url());return route.abort();});
+ await demo.route('**/refresh',route=>{outbound.push(route.request().url());return route.abort();});
+ await demo.goto(`http://127.0.0.1:${server.address().port}/dashboard_liquid.html?live-quotes=demo#candidateBoard`);
+ const card=demo.locator('[data-quote-ticker=CIFR]');
+ await card.locator('[data-star=CIFR]').click();
+ const stock=card.locator('[data-live-stock]'),contract=card.locator('[data-live-option]');
+ await stock.filter({hasText:/Simulated stock · Live/}).waitFor();
+ await contract.filter({hasText:/Simulated.*Live.*bid.*ask/}).waitFor();
+ assert.match(await card.innerText(),/LEVEL CROSSED · UNQUALIFIED/);
+ assert.match(await card.innerText(),/RESEARCH ONLY · STALE PRICE DATA/);
+ assert.match(await card.innerText(),/HISTORICAL SUGGESTION/);
+ const scenario=demo.getByLabel('Simulated quote behavior');
+ await scenario.selectOption('stale');
+ await stock.filter({hasText:'Last known'}).waitFor();
+ await scenario.selectOption('fresh');
+ await stock.filter({hasText:'Live'}).waitFor();
+ await scenario.selectOption('missing');
+ await contract.filter({hasText:'Last known'}).waitFor();
+ await scenario.selectOption('throttle');
+ await demo.getByText('Provider throttled · retry scheduled',{exact:true}).waitFor();
+ assert.equal(await demo.locator('#scan').isEnabled(),false);
+ assert.equal(await demo.evaluate(()=>localStorage.length),0);
+ assert.ok(await demo.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'live quote demo overflow');
+ assert.deepEqual(errors,[]);
+ assert.deepEqual(outbound,[]);
+ await demo.screenshot({path:'test-results/mobile/390-scanner-quotes-pilot.png',fullPage:true});
+ await demo.close();
+ console.log('390px: live quote demo, stale setup, provider failures and test isolation passed');
 
  for(const width of [390,430,1280]){
   const context=await browser.newContext({viewport:{width,height:900},timezoneId:'UTC'}),page=await context.newPage(),errors=[];
