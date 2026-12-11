@@ -9,11 +9,16 @@ import {followExistingScan,refreshProgress,publishedReceipt,closedReceipt,refres
 import {thetaDecayPct,expirationView,finite,minutes,snapshotUsable,dataStatus,recordedState,stateLabel,quoteProvenance,matchesState,robinhoodStockUrl,contractExplanation,contractRank,contractShortlist,displayState,selectableContracts,contractGapLabel,tradePL,validTrade,riskSummary} from './dashboard-logic.js?v=20261113-shadow-provenance';
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const API='https://0dte-options-command-center.h69htk56cq.workers.dev';
-const DATA=location.hostname==='localhost'||location.hostname==='127.0.0.1'?'./data/':'https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/';
+const quoteURL=new URL(location.href);
+const quotePilot=quoteURL.searchParams.has('live-quotes')?await import('./dashboard-live-quotes.js'):null;
+const quoteMode=quotePilot?.liveQuoteMode(quoteURL),quoteDemo=quoteMode==='demo';
+const isolatedQuoteTest=!!quoteMode&&location.origin!==API;
+const DATA=isolatedQuoteTest||['localhost','127.0.0.1'].includes(location.hostname)?'./data/':'https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/';
+let updateScannerQuotes=()=>{};
 let lastChecked=null,checkChanged=false;
 let data=null,previous=null,laterExpiryShadow=null,auto=true,timer,loadPromise=null,active=null,polling=false,dataDownloadFailed=false,lastRefresh=null,backendHealth=null,reloadMessage='',schedulerRun=null;
-function read(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}}
-function save(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{$('journalNotice').textContent='Browser storage unavailable. Export your backup before leaving.';return false;}}
+function read(key,fallback){if(isolatedQuoteTest)return fallback;try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}}
+function save(key,value){if(isolatedQuoteTest)return true;try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{$('journalNotice').textContent='Browser storage unavailable. Export your backup before leaving.';return false;}}
 const oldTrades=read('0dteJournal',[]);
 let trades=(Array.isArray(oldTrades)?oldTrades:[]).map(t=>({...t,id:t.id||crypto.randomUUID(),exit:t.exit??null,fees:t.fees||0})).filter(t=>validTrade(t)&&validPlan(t));
 save('0dteJournal',trades);
@@ -87,7 +92,7 @@ function compactCard(x){
  ${freshnessStrip(x,first)}<div class="catalyst-preview"><b>${esc(x.catalyst_level||'Unknown')} catalyst</b> · ${links||'No company-specific headline confirmed.'}</div><div class="price-row"><strong class="price">${money(x.price)}</strong><div class="price-change"><b>${esc(x.direction)}</b><span>Day ${movePercent(x.day_move)} · open ${movePercent(x.open_move)}</span></div></div>
  <div class="quick-metrics"><div><small>5 MIN</small><b>${movePercent(x.move_5m)}</b></div><div><small>15 MIN</small><b>${movePercent(x.recent_move)}</b></div><div><small>VOLUME BURST</small><b>${value(x.volume_ratio)}×</b></div></div>
  <div class="trend-strip" aria-label="Daily trend summary">${t.periods.map((p,i)=>`<div><small>${['1W','2W','1M'][i]}</small><b>${movePercent(p.change)}</b><span>${esc(p.direction)}</span></div>`).join('')}</div><p class="trend-caption">${esc(alignment[t.alignment])} · ${t.asOf?'daily bars '+esc(t.asOf):'daily data unavailable'}${t.status!=='READY'?' · '+esc(t.status):''}</p>
- <details class="details contract-details" data-ticker="${esc(x.ticker)}" data-section="contracts"><summary><small>CONTRACT SHORTLIST</small><div class="contract-preview">${contractPreview}</div><span class="disclosure-hint">View contracts &amp; quote details</span></summary>${suggestions.length?suggestionDetails(suggestions):contractPicks(x,picks)}${opts.length>3?`<p class="smallnote">Top 3 of ${opts.length} matching contracts.</p>`:''}<p class="smallnote">${(x.revisit_contracts||[]).length} eligible contracts above $0.30 retained for revisits. ${esc(x.option_source||'Chain not attempted')} · ${esc(x.option_data_freshness||'UNKNOWN')}.</p></details>
+ <details class="details contract-details" data-ticker="${esc(x.ticker)}" data-section="contracts"><summary><small>CONTRACT SHORTLIST</small><div class="contract-preview"${quoteMode?' data-quote-contract="'+esc(JSON.stringify(quotePilot.displayContract(x.ticker,top?.option||first?.option||suggested)))+'"':''}>${contractPreview}</div><span class="disclosure-hint">View contracts &amp; quote details</span></summary>${suggestions.length?suggestionDetails(suggestions):contractPicks(x,picks)}${opts.length>3?`<p class="smallnote">Top 3 of ${opts.length} matching contracts.</p>`:''}<p class="smallnote">${(x.revisit_contracts||[]).length} eligible contracts above $0.30 retained for revisits. ${esc(x.option_source||'Chain not attempted')} · ${esc(x.option_data_freshness||'UNKNOWN')}.</p></details>
  <details class="details setup-details" data-ticker="${esc(x.ticker)}" data-section="setup"><summary>Setup, trends &amp; sources <span class="disclosure-hint">Levels · catalyst · freshness</span></summary><p class="smallnote">${esc(entryReadiness(x,effective))}. ${freshness?esc(freshness.detail):'Delayed research data; verify current quotes.'}</p><div class="levels">${[['TRIGGER',x.trigger_price],['INVALIDATION',x.invalidation_price],['VWAP',x.vwap],['EXTENSION 1',levels.target_1],['EXTENSION 2',levels.target_2]].map(([label,n])=>`<div class="level"><small>${label}</small><b>${money(n)}</b></div>`).join('')}</div><p class="smallnote">Score ${value(x.score,1)} · acceleration ${value(x.volume_acceleration)}×<br>${esc(x.catalyst_level)} catalyst · ${esc(x.momentum_state)} · chase ${esc(x.chase_risk)}<br>Call/put volume balance ${esc(x.volume_balance||'UNKNOWN')} · core ETF context ${esc(x.market_alignment||'UNKNOWN')}</p>${trendContext(x)}<div class="news">${links||'No company-specific headline confirmed.'}</div><p class="smallnote">${x.second_wave_event?'Development: '+esc(x.second_wave_event)+'<br>':''}Completed bar ${esc(time(x.bar_end))} · ${x.session_bar_count||0} session bars · ${value(minutes(x.bar_end),1)} min old.<br>Options ${esc(x.chain_status||'UNKNOWN')} · ${opts.length} pass your filters.<br>Bar source ${esc(x.price_source||'Unknown')}.</p></details>
  ${tradeChecklist(x)}<div class="card-footer">${stockLink(x.ticker)}<small>Opens stock page · choose Trade</small></div></article>`;
 }
@@ -102,6 +107,21 @@ function streamlinedCard(html,x){
  if(preview){const box=document.createElement('div');box.className='clean-contract';box.append(preview);article.querySelector('.price-row')?.after(box);}
  const brief=document.createElement('div');brief.className='clean-levels';
  const pick=contractShortlist(x,dataDownloadFailed?{...data,generated_at:null}:data,Number($('askMin').value),Number($('askMax').value))[0]?.option;
+ if(quoteMode){
+  const exact=preview?.dataset.quoteContract?JSON.parse(preview.dataset.quoteContract):quotePilot.displayContract(x.ticker,pick);
+  article.dataset.quoteTicker=x.ticker;
+  if(exact)article.dataset.quoteContract=JSON.stringify(exact);
+  const stock=document.createElement('p');stock.className='smallnote clean-quote';stock.dataset.liveStock='';
+  const price=article.querySelector('.price');
+  if(price){
+   const caption=document.createElement('small');caption.className='smallnote';caption.textContent='Scanner bar';
+   price.before(caption,' ');price.closest('.price-row,.row')?.before(stock);
+  }
+  if(exact){
+   const option=document.createElement('p');option.className='smallnote clean-quote';option.dataset.liveOption='';
+   (article.querySelector('.clean-contract')||stock).after(option);
+  }
+ }
  const action=purchaseRecordAction(x,pick),record=document.createElement('button');
  record.type='button';record.className='record-purchase';record.dataset.recordFill=encodeURIComponent(JSON.stringify(action.contract));record.textContent=action.label;
  const purchase=document.createElement('div');purchase.className='purchase-action';purchase.append(record);
@@ -280,6 +300,7 @@ function render(){if(!data)return;
  const opened=new Set([...expandedCards,...[...$('board').querySelectorAll('details[open]')].map(detailKey)]);
  $('shown').textContent=rows.length+' candidates';$('board').innerHTML=rows.map(card).join('')||'<p class="empty">No candidates match. Clear the search or adjust your filters. Star a stock to add it to your watchlist.</p>';
  for(const details of $('board').querySelectorAll('details'))details.open=opened.has(detailKey(details));
+ updateScannerQuotes();
  const watching=$('onlyContracts').value==='starred',available=new Set(all.map(x=>x.ticker)),missing=stars.filter(t=>!available.has(t));
  $('watchStocks').textContent='★ Watchlist ('+stars.length+')';
  $('watchStocks').setAttribute('aria-pressed',String(watching));$('allStocks').setAttribute('aria-pressed',String(!watching));
@@ -321,6 +342,7 @@ function applyVerifiedRefresh(request,result){
  enableScan(!refreshBlocksNewRequest(active));renderRefresh();
 }
 async function load(manual=false){
+ if(quoteDemo){data=quotePilot.quoteDemoSnapshot();render();return;}
  if(loadPromise)return loadPromise;
  const requestedWindow=$('expiration').value;
  loadPromise=(async()=>{try{
@@ -330,7 +352,7 @@ async function load(manual=false){
    reloadMessage=`${oldId===d.scan_id?'No newer scan has published.':'Displayed data updated.'} Latest snapshot: ${time(d.generated_at)}.`;
    const health=await json(DATA+'scan-health.json?v='+Date.now()).catch(()=>null);
    if(health)backendHealth=health;
-   schedulerRun=(await json(API+'/health').catch(()=>null))?.latestRun||null;
+   schedulerRun=isolatedQuoteTest?null:(await json(API+'/health').catch(()=>null))?.latestRun||null;
    // A timed-out request remains eligible for late evidence, including after reopening.
    const r=active||(lastRefresh?.unverified?lastRefresh:null);
    if(r){
@@ -346,7 +368,7 @@ async function load(manual=false){
  })();
  try{await loadPromise;}finally{loadPromise=null;if(requestedWindow!==$('expiration').value)void load();}
 }
-function enableScan(enabled){$('scan').disabled=!enabled;$('wave').disabled=!enabled;}
+function enableScan(enabled){enabled=enabled&&!isolatedQuoteTest;$('scan').disabled=!enabled;$('wave').disabled=!enabled;}
 async function pollRun(){
  if(!active||document.hidden||polling)return;
  polling=true;const id=active.id;
@@ -379,6 +401,7 @@ async function pollRun(){
  finally{polling=false;}
 }
 async function startScan(mode){
+ if(isolatedQuoteTest)return;
  if(refreshBlocksNewRequest(active))return;
  active={id:crypto.randomUUID(),started:Date.now(),requestStatus:'sending',message:'Sending refresh request…'};
  const id=active.id;save('0dteActiveScan',active);rememberRefresh(active);enableScan(false);renderRefresh();
@@ -440,6 +463,7 @@ function setupCleanLayout(){
  const changes=$('changes').closest('section');changes.id='cleanChanges';
 }
 setupCleanLayout();
+if(quoteMode)updateScannerQuotes=quotePilot.mountScannerQuotes({board:$('board'),mode:quoteMode,getSnapshot:()=>data,isStarred:ticker=>stars.includes(ticker)});
 attachTradeExitAssistant({board:$('board'),journal:$('journal'),getSnapshot:()=>data});
 
 active=read('0dteActiveScan',null);lastRefresh=read('0dteLastRefresh',null);enableScan(!refreshBlocksNewRequest(active));renderRefresh();renderJournal();await load();startTimer();if(active)pollRun();

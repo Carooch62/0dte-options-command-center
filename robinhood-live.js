@@ -220,6 +220,10 @@ export async function quoteWatchContracts(env, input) {
  };
 }
 
+function displayThrottle(error){
+ return reply({ok:false,error:'Robinhood display quotes are throttled'},429,{'Retry-After':String(Math.ceil((error.retry_ms||60000)/1000))});
+}
+
 export async function handleRobinhood(request,env){
  const requestStarted=performance.now();
  const url=new URL(request.url),path=url.pathname;
@@ -269,9 +273,9 @@ export async function handleRobinhood(request,env){
   return reply({ok:true,connected:false,revocation_note:'Stored authorization erased. Remove this client in Robinhood to revoke its provider authorization.'},200,{'Set-Cookie':cookie('',0)});
  }
  if(path==='/private/plaid/robinhood/resolve'){
-  let contracts;try{const raw=await request.text();if(raw.length>10000)throw Error();contracts=contractRequest(JSON.parse(raw));}catch{return reply({ok:false,error:'Invalid exact contract request'},400);}
+  let contracts,displayOnly;try{const raw=await request.text();if(raw.length>10000)throw Error();const body=JSON.parse(raw);displayOnly=body?.purpose==='scanner-display';contracts=contractRequest(body);}catch{return reply({ok:false,error:'Invalid exact contract request'},400);}
   const saved=await connection(env);if(!saved||saved.expires_at<=Date.now()+15000)return reply({ok:false,error:'Reconnect Robinhood before resolving contracts'},409);
-  try{const call=await marketClient(saved.access_token,['get_option_chains','get_option_instruments'],saved.expires_at);return reply({ok:true,source:'Robinhood MCP metadata',resolved_at:new Date().toISOString(),results:await resolveContracts(contracts,call)});}catch{return reply({ok:false,error:'Exact metadata lookup failed or is unavailable. Import a matching research snapshot instead.'},502);}
+  try{const call=await marketClient(saved.access_token,['get_option_chains','get_option_instruments'],saved.expires_at);return reply({ok:true,source:'Robinhood MCP metadata',resolved_at:new Date().toISOString(),results:await resolveContracts(contracts,call)});}catch(error){if(displayOnly&&error.status===429)return displayThrottle(error);return reply({ok:false,error:'Exact metadata lookup failed or is unavailable. Import a matching research snapshot instead.'},502);}
  }
  if(path==='/private/plaid/robinhood/fills'){
   if(env.ROBINHOOD_FILL_LOOKUP_ENABLED!=='true'||!env.ROBINHOOD_REVIEW_ACCOUNT)return reply({ok:false,error:'Private fill lookup is not enabled'},503);
@@ -300,7 +304,7 @@ export async function handleRobinhood(request,env){
   }catch{return reply({ok:false,error:'Private fill lookup could not be verified. No journal data was changed.'},502);}
  }
  if(path==='/private/plaid/robinhood/quotes'){
-  let operation;try{if(Number(request.headers.get('Content-Length'))>10000)throw Error();const raw=await request.text();if(raw.length>10000)throw Error();operation=quoteRequest(JSON.parse(raw));}catch{return reply({ok:false,error:'Invalid quote request'},400);}
+  let operation,displayOnly;try{if(Number(request.headers.get('Content-Length'))>10000)throw Error();const raw=await request.text();if(raw.length>10000)throw Error();const body=JSON.parse(raw);displayOnly=body?.purpose==='scanner-display';operation=quoteRequest(body);}catch{return reply({ok:false,error:'Invalid quote request'},400);}
   const saved=await connection(env);if(!saved||saved.expires_at<=Date.now()+15000)return reply({ok:false,error:'Reconnect Robinhood before collecting quotes'},409);
   try{
    const setupStarted=performance.now();
@@ -310,10 +314,10 @@ export async function handleRobinhood(request,env){
    const quoteFinished=performance.now();
    // Extract only quote pairs; never expose arbitrary tool content or account data.
    const normalized=normalizeQuotes(data,operation,receivedAt);
-   if(env.ROBINHOOD_COORDINATOR)await persistQuoteEvidence(env,normalized.observations,{kind:operation.name==='get_option_quotes'?'option':'equity',received_at:new Date(receivedAt).toISOString()});
+   if(!displayOnly&&env.ROBINHOOD_COORDINATOR)await persistQuoteEvidence(env,normalized.observations,{kind:operation.name==='get_option_quotes'?'option':'equity',received_at:new Date(receivedAt).toISOString()});
    const request_timing=quoteRequestTiming({setup_ms:setupFinished-setupStarted,quote_ms:quoteFinished-setupFinished,worker_ms:performance.now()-requestStarted,setup_reused:call.setup_reused,setup_mode:call.setup_mode,setup_cache_status:call.setup_cache_status});
    return reply({ok:true,source:'Robinhood MCP',received_at:new Date(receivedAt).toISOString(),...normalized,request_timing,latency_verified:false,greek_calculation_time:null,scanner_feed:'DELAYED_RESEARCH'});
-  }catch{return reply({ok:false,error:'Robinhood quote verification failed; reconnect or check client setup'},502);}
+  }catch(error){if(displayOnly&&error.status===429)return displayThrottle(error);return reply({ok:false,error:'Robinhood quote verification failed; reconnect or check client setup'},502);}
  }
  return reply({ok:false,error:'Not found'},404);
 }

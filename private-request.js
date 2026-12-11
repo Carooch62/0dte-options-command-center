@@ -16,7 +16,10 @@ export async function requestJSON(url,options={},timeoutMs=20000,fetcher=fetch){
   if(!response.ok){
    const code=data.status==='RECONNECT_REQUIRED'||response.status===409?'AUTHORIZATION':data.status==='SETUP_REQUIRED'?'SETUP':response.status===403?'ACCESS_DENIED':response.status>=500?'SERVICE':'REQUEST';
    const message={AUTHORIZATION:'Robinhood authorization needs renewal. Open Connections to reconnect.',SETUP:'Private service setup needs attention. Reconnecting alone may not resolve it.',ACCESS_DENIED:'Private access was denied. Review Connections and your private sign-in.',SERVICE:'Private service request failed. Retry; this does not establish an authorization problem.',REQUEST:'Request was rejected. Review the batch and retry.'}[code];
-   throw new RequestFailure(code,message,response.status);
+   const error=new RequestFailure(code,message,response.status);
+   const retrySeconds=Number(response.headers.get('Retry-After'));
+   if(response.status===429&&retrySeconds>0)error.retryAfterMs=Math.min(3_600_000,retrySeconds*1000);
+   throw error;
   }
   return data;
  })()]);}finally{clearTimeout(timer);}
