@@ -1,0 +1,42 @@
+name: Deploy isolated quote demo
+on:
+  push:
+    branches: [test/live-scanner-quotes-preview]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: scanner-quote-pilot-preview
+  cancel-in-progress: true
+jobs:
+  demo:
+    if: github.ref == 'refs/heads/test/live-scanner-quotes-preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/data/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare synthetic dashboard assets
+        run: |
+          node scripts/build-assets.mjs
+          rm public/index.html
+          printf '/ /dashboard_liquid.html?live-quotes=demo 302\n' > public/_redirects
+          printf '/*\n  X-Robots-Tag: noindex\n  Content-Security-Policy: connect-src '\\''none'\\''\n' > public/_headers
+      - name: Deploy assets-only test Worker
+        run: npx --yes wrangler@4 deploy --config wrangler.quote-pilot.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Verify demo and isolation
+        run: |
+          url=https://0dte-scanner-quote-pilot.h69htk56cq.workers.dev
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 "$url/dashboard-live-quotes.js" | grep 'Simulated quote test'
+          curl --silent --show-error --dump-header - --output /dev/null "$url/" | grep -i '^location: /dashboard_liquid.html?live-quotes=demo'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$url/private/plaid/robinhood/status")" = 404
