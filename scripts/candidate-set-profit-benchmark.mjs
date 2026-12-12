@@ -36,12 +36,12 @@ function validate(g,now){
  const candidates=g.candidates.map(x=>{
   fail(plain(x)&&date(x.expiry)&&x.expiry>=g.market_date&&money(x.strike)&&x.strike>0&&x.contract_id===g.ticker+':'+x.expiry+':'+g.side+':'+x.strike,'Invalid candidate identity/expiry');
   const deadline=time(x.trade_by);
-  fail(Number.isFinite(deadline)&&deadline>d&&et(deadline)<=x.expiry,'Missing or invalid exact contract deadline');
+  fail(x.trade_by==null||Number.isFinite(deadline)&&deadline>d&&et(deadline)<=x.expiry,'Invalid exact contract deadline');
   fail(plain(x.features)&&Object.keys(x.features).length>0,'Missing frozen candidate features');
   fail(x.round_trip_fees_per_contract==null||money(x.round_trip_fees_per_contract),'Invalid explicit fees');
   const q=entry(x.entry_quote,x.contract_id,d,o);
-  fail(!q||x.standard_contract===true&&x.contract_multiplier===100,'Entry multiplier not verified');
-  return {contract_id:x.contract_id,expiry:x.expiry,strike:x.strike,trade_by:iso(deadline),features:x.features,
+  fail(!q||Number.isFinite(deadline)&&x.standard_contract===true&&x.contract_multiplier===100,'Entry multiplier or deadline not verified');
+  return {contract_id:x.contract_id,expiry:x.expiry,strike:x.strike,trade_by:Number.isFinite(deadline)?iso(deadline):null,features:x.features,
    proposed_rank:x.proposed_rank,baseline_rank:x.baseline_rank,entry_quote:q,standard_contract:x.standard_contract===true,
    contract_multiplier:x.contract_multiplier??null,round_trip_fees_per_contract:x.round_trip_fees_per_contract??null};
  });
@@ -65,6 +65,7 @@ function checked(f){
 }
 function marks(row,h,g,x,asOf){
  const q=row?.markouts?.[h], deadline=time(x.trade_by), goal=time(g.decision_at)+h*M;
+ if(!Number.isFinite(deadline))return {status:'MISSING_CONTRACT_DEADLINE'};
  if(goal>=deadline||goal>=time(g.session_close_at))return {status:'INVALID_SESSION_OR_EXPIRATION'};
  if(q&&(!Number.isFinite(time(q.quote_at))||!Number.isFinite(time(q.received_at))||time(q.quote_at)<=time(g.frozen_at)||time(q.received_at)>asOf||time(q.received_at)>=deadline))return {status:'MISSING_TIMED_EXIT'};
  return measuredOutcome({...x,market_date:g.market_date,decision_at:g.decision_at,session_open_at:g.session_open_at,session_close_at:g.session_close_at,markouts:q?{[h]:q}:{}},h);
