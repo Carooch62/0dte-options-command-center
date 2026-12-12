@@ -180,6 +180,8 @@ $('candidateBoard').before(laterExpiryPanel);
 const contractWatchPanel=document.createElement('section');contractWatchPanel.className='panel';contractWatchPanel.id='contractWatchPanel';
 contractWatchPanel.innerHTML='<h2>Contract watch</h2><p class="smallnote">Saved on this device. Status changes come from published delayed research; verify live Robinhood quotes before any decision. In-page alerts appear while this page reloads. Discord monitoring requires an explicit private sync and remains off until the service is enabled.</p><div id="contractWatchList" role="status" aria-live="polite"></div><button type="button" id="syncContractWatches">Sync watches for Discord</button> <button type="button" id="testWatchDiscord" disabled>Send Discord test message</button><p id="watchSyncStatus" class="smallnote" role="status"></p>';
 $('candidateBoard').before(contractWatchPanel);
+// Keep the entire Candidate board directly above Early Watch.
+earlyPanel.before($('candidateBoard'));
 if(location.origin!==API){$('syncContractWatches').disabled=true;$('watchSyncStatus').innerHTML=`Open the <a href="${API}/dashboard_clean.html" target="_blank" rel="noopener">Cloudflare dashboard</a> to sign in and sync watches privately.`;}
 async function syncContractWatches(){
  if(location.origin!==API)return;
@@ -437,7 +439,7 @@ function setupCleanLayout(){
   // Keep stock candidates ahead of optional research panels in visual and keyboard order.
   const board=$('candidateBoard');
   let previous=board;
-  for(const id of ['contractWatchPanel','earlyWatchPanel','laterExpiryShadowPanel']){const section=$(id);previous.after(section);previous=section;}
+  for(const id of ['earlyWatchPanel','contractWatchPanel','laterExpiryShadowPanel']){const section=$(id);previous.after(section);previous=section;}
   $('check').textContent='Reload data';$('scan').textContent='Request new scan';
   $('check').title='Download the latest published results without requesting a scan';
   $('scan').title='Request a new scanner run; execution may queue';
