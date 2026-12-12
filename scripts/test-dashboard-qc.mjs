@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright');
-const allowed=new Set(['dashboard_glass.html','dashboard-app.js','dashboard-logic.js','dashboard-delivery.js','dashboard-mobile.css','connection-ui.css','trade-review.js','signal-checklist.js','refresh-progress.js','brokerage.html','dashboard-broker.js','dashboard-broker-logic.js','brokerage-history.js','execution-evidence.js','robinhood-review.js','robinhood-panel.js','robinhood-connect.js','server-evidence-link.js','private-request.js']);
+const allowed=new Set(['dashboard_glass.html','dashboard-app.js','dashboard-logic.js','dashboard-delivery.js','dashboard-mobile.css','connection-ui.css','trade-review.js','signal-checklist.js','refresh-progress.js','brokerage.html','dashboard-broker.js','dashboard-broker-logic.js','brokerage-history.js','execution-evidence.js','robinhood-review.js','robinhood-panel.js','robinhood-connect.js','server-evidence-link.js','private-request.js','dashboard_liquid.html','dashboard-clean-app.js','coverage-report.js','production-option-suggestions.js','trade-exit-assistant.js','exit-benchmarks.js','contract-watch.js']);
 const server=createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,'http://localhost').pathname.slice(1);
@@ -80,6 +80,39 @@ try{
    assert.deepEqual(errors,[]);
    await page.screenshot({path:`test-results/mobile/${width}-scanner-stale.png`,fullPage:true});
    console.log(`${width}px: scanner search, watchlist, filter reset, interval, stale data and failed download passed`);
+   const liquid=await context.newPage(),liquidErrors=[];
+   liquid.on('pageerror',e=>liquidErrors.push(e.message));
+   await liquid.clock.setSystemTime(new Date(fixture.generated_at));
+   const cases=[
+    ['UNCHECKED','NOT_SCANNED','News wasn’t checked this scan.'],
+    ['FAILED','SOURCE_FAILURE','News source unavailable this scan.'],
+    ['CHECKED','SUCCESS','No company-specific headline confirmed.'],
+    ['LEGACY',null,'News check status unavailable.'],
+    ['HEADLINE','SUCCESS','Synthetic company headline'],
+   ];
+   const candidates=cases.map(([ticker,news_status])=>({...fixture.candidates[0],ticker,news_status,catalyst_level: ticker==='HEADLINE'?'LIKELY':'NONE', news_items:ticker==='HEADLINE'?[{title:'Synthetic company headline',url:'https://example.invalid/source'}]:[]}));
+   await liquid.route('https://**/*',r=>r.abort());
+   await liquid.route('**/data/**',r=>{
+    const path=new URL(r.request().url()).pathname;
+    if(path.endsWith('market-dashboard-today.json'))return r.fulfill({status:404,json:{}});
+    if(path.endsWith('market-dashboard.json'))return r.fulfill({json:{...fixture,candidates,universe_size:candidates.length,scanned_rows:candidates.length}});
+    return r.fulfill({json:path.endsWith('scan-health.json')?{status:'SUCCESS',updated_at:fixture.generated_at}:[]});
+   });
+   await liquid.goto(`http://127.0.0.1:${server.address().port}/dashboard_liquid.html`);
+   await liquid.locator('#board article').last().waitFor();
+   for(const [ticker,status,expected] of cases){
+    const card=liquid.locator('#board article').filter({has:liquid.getByRole('button',{name:`Star ${ticker}`,exact:true})});
+    const news=card.locator('.catalyst-preview');
+    assert.match(await news.innerText(),new RegExp(expected));
+    if(status!=='SUCCESS')assert.doesNotMatch(await news.innerText(),/NONE catalyst|No company-specific headline confirmed/);
+    if(ticker==='HEADLINE')assert.equal(await news.getByRole('link',{name:expected}).getAttribute('href'),'https://example.invalid/source');
+   }
+   assert.ok(await liquid.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Liquid scanner page overflow');
+   assert.equal(await liquid.locator('#candidateBoard #expiration').count(),1);
+   assert.deepEqual(liquidErrors,[]);
+   await liquid.close();
+   console.log(`${width}px: Liquid candidate news coverage states and links passed`);
+
   }finally{await context.close();}
  }
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
