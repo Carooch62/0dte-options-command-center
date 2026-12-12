@@ -144,3 +144,46 @@ test('history rollover preserves first passing decisions and newest evidence thr
  const recovered=restoreSession(JSON.stringify(sessionPayload(snapshot,[observation],next,'test',now)),now);
  assert.deepEqual(quoteEvidenceInput(recovered.scanner,recovered.history).entries,entries);
 });
+
+const manual={...snapshot,selection_policy:'private-delta-handoff-v2'};
+const eligible={...observation,quote:{...observation.quote,delta:'.40',theta:'-.02'}};
+test('manual evidence retains a passing book without theta only for diagnostics',()=>{
+ const missing={...eligible,quote:{...eligible.quote}};delete missing.quote.theta;
+ const history=appendQuoteEvidence(manual,[missing],[],now);
+ assert.equal(history[0].quote_check,'QUOTE_CHECK_PASSED');
+ assert.equal(history[0].greeks_status,'THETA_UNVERIFIED');
+ assert.equal(history[0].multiplier,null);
+ assert.equal(quoteEvidenceInput(manual,history).entries.length,0);
+ assert.equal(captureWindows(history,now).length,0);
+ const legacy=appendQuoteEvidence(snapshot,[missing],[],now);
+ const saved=sessionPayload(manual,[missing],legacy,'test',now),restored=restoreSession(JSON.stringify(saved),now);
+ assert.equal(restored.scanner.selection_policy,'private-delta-handoff-v2');
+ assert.equal(quoteEvidenceInput(manual,legacy).entries.length,0);
+ assert.equal(captureWindows(restored.history,now).length,0);
+ assert.equal(quoteEvidenceInput(manual,appendQuoteEvidence(manual,[eligible],[],now)).entries.length,1);
+});
+test('manual evidence withholds conflicting same-clock Greeks in either order and invalidates a prior copy',()=>{
+ const different={...eligible,quote:{...eligible.quote,delta:'.60'}};
+ const prior=appendQuoteEvidence(manual,[eligible],[],now);
+ assert.equal(quoteEvidenceInput(manual,prior).entries.length,1);
+ for(const observations of [[eligible,different],[different,eligible]]){
+  const history=appendQuoteEvidence(manual,observations,prior,now);
+  assert.equal(quoteEvidenceInput(manual,history).entries.length,0);
+  assert.equal(history[0].multiplier,null);
+  assert.equal(history[0].delta,undefined);
+  assert.deepEqual(history[0].quote_check_reasons,['CONFLICTING_QUOTE_OBSERVATIONS']);
+  assert.equal(appendQuoteEvidence(manual,[eligible],history,now)[0].multiplier,null);
+ }
+});
+test('manual capture requires provider timestamp and receipt inside original 5/10/15 windows',()=>{
+ const history=appendQuoteEvidence(manual,[eligible],[],now);
+ for(const minutes of [5,10,15]){
+  const end=now+minutes*60000+60000;
+  const sample=(received,observed)=>({...eligible,received_at:new Date(received).toISOString(),quote:{...eligible.quote,updated_at:new Date(observed).toISOString()}});
+  const late=appendQuoteEvidence(manual,[sample(end+10000,end-1000)],history,end+10000);
+  assert.equal(captureWindows(late,end+10000).find(w=>w.minutes===minutes).state,'MISSING');
+  assert.equal(quoteEvidenceInput(manual,late).observations[1].received_at,new Date(end+10000).toISOString());
+  const timely=appendQuoteEvidence(manual,[sample(end,end-1000)],history,end);
+  assert.equal(captureWindows(timely,end).find(w=>w.minutes===minutes).state,'CAPTURED');
+ }
+});
