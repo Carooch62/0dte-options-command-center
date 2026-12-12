@@ -194,6 +194,8 @@ showResearch.onclick=()=>{$('state').value='ALL';$('onlyContracts').value='contr
 const contractWatchPanel=document.createElement('section');contractWatchPanel.className='panel';contractWatchPanel.id='contractWatchPanel';
 contractWatchPanel.innerHTML='<h2>Contract watch</h2><p class="smallnote">Saved on this device. Status changes come from published delayed research; verify live Robinhood quotes before any decision. In-page alerts appear while this page reloads. Discord monitoring requires an explicit private sync and remains off until the service is enabled.</p><div id="contractWatchList" role="status" aria-live="polite"></div><button type="button" id="syncContractWatches">Sync watches for Discord</button> <button type="button" id="testWatchDiscord" disabled>Send Discord test message</button><p id="watchSyncStatus" class="smallnote" role="status"></p>';
 $('candidateBoard').before(contractWatchPanel);
+// Keep the entire Candidate board directly above Early Watch.
+earlyPanel.before($('candidateBoard'));
 if(location.origin!==API){$('syncContractWatches').disabled=true;$('watchSyncStatus').innerHTML=`Open the <a href="${API}/dashboard_clean.html" target="_blank" rel="noopener">Cloudflare dashboard</a> to sign in and sync watches privately.`;}
 async function syncContractWatches(){
  if(location.origin!==API)return;
