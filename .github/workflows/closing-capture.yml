@@ -3,6 +3,8 @@ on:
   schedule:
     # Covers regular/early closes in EST/EDT; exchange-calendar gate is authoritative.
     - cron: '20,35,50 17,18,20,21 * * 1-5'
+    # UTC Tue–Sat can recover the previous US trading date, including Friday.
+    - cron: '25 0,2,11 * * 2-6'
   workflow_dispatch:
 permissions:
   contents: write
@@ -30,15 +32,35 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Select the exchange session and hydrate only its archived scans
+        id: session
+        shell: bash
+        run: |
+          target="$(python closing_capture.py --select-session)"
+          if [ -n "$target" ]; then
+            git sparse-checkout add "/data/archive/$target/scans/"
+          fi
+          printf 'market_date=%s\n' "$target" >> "$GITHUB_OUTPUT"
       - name: Collect separately without account credentials or scanner publication
+        id: collect
+        env:
+          CAPTURE_MARKET_DATE: ${{ steps.session.outputs.market_date }}
         run: python closing_capture.py
       - name: Publish only closing research evidence
+        if: ${{ !cancelled() && (steps.collect.outcome == 'success' || steps.collect.outcome == 'failure') }}
         run: |
-          if ! test -d data/closing-evidence; then exit 0; fi
+          if ! test -d data/closing-evidence; then
+            echo 'Publication: no new closing research file.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           git config user.name '0DTE Closing Evidence'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add --sparse data/closing-evidence/
-          if git diff --cached --quiet; then exit 0; fi
+          if git diff --cached --quiet; then
+            echo 'Publication: no change to closing research files.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           git commit -m 'Archive separate post-close research bars'
           git pull --rebase origin main
           git push origin HEAD:main
+          printf 'Publication: pushed closing research commit `%s`.\n' "$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"

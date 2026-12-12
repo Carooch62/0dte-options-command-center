@@ -1,3 +1,4 @@
+import {blockingScanRun} from './scan-queue.js';
 // Keep the already-created Durable Object class exported during the November 18 rollback.
 // Existing encrypted state remains in Cloudflare; no background monitoring runs here.
 export class PositionExitMonitor {
@@ -60,7 +61,7 @@ export class ScanCoordinator {
         }
       }
       if(runs.some(run=>runMatches(run,id)))return Response.json({status:'already-requested'});
-      const unfinished=runs.find(run=>run.status!=='completed');
+      const unfinished=await blockingScanRun(runs,runId=>api(`actions/runs/${runId}/jobs?filter=latest&per_page=1`,this.env,{timeoutMs:3500}));
       if(unfinished){
         const activeRequestId=/^Scan ([a-zA-Z0-9-]{8,80}) \(/.exec(unfinished.display_title)?.[1]??null;
         return Response.json({status:'already-running',activeRequestId});
@@ -99,7 +100,7 @@ export async function scheduledScan(env,now=new Date()) {
     return status;
   }
   const d=await api(`actions/workflows/${WORKFLOW}/runs?branch=main&per_page=30`,env);
-  const unfinished=d.workflow_runs.find(r=>r.status!=='completed');
+  const unfinished=await blockingScanRun(d.workflow_runs,runId=>api(`actions/runs/${runId}/jobs?filter=latest&per_page=1`,env,{timeoutMs:3500}),now.getTime());
   if(unfinished){
     console.log(JSON.stringify({scheduler:'blocked-by-unfinished-run',run_id:unfinished.id,status:unfinished.status,created_at:unfinished.created_at,age_minutes:(now-Date.parse(unfinished.created_at))/60000}));
     return 'already-running';

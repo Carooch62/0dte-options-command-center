@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright');
-const files=new Set(['index.html','dashboard_liquid.html','dashboard_clean.html','dashboard-clean-app.js','coverage-report.js','dashboard-logic.js','dashboard-delivery.js','dashboard-mobile.css','connection-ui.css','trade-review.js','signal-checklist.js','refresh-progress.js','contract-watch.js','trade-exit-assistant.js','exit-benchmarks.js']);
+const files=new Set(['index.html','dashboard_liquid.html','dashboard_clean.html','dashboard-clean-app.js','production-option-suggestions.js','coverage-report.js','dashboard-logic.js','dashboard-delivery.js','dashboard-mobile.css','connection-ui.css','trade-review.js','signal-checklist.js','refresh-progress.js','contract-watch.js','trade-exit-assistant.js','exit-benchmarks.js']);
 const server=createServer(async(req,res)=>{try{const path=new URL(req.url,'http://localhost').pathname.slice(1);if(!files.has(path)){res.writeHead(404);res.end();return;}res.setHeader('Content-Type',path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'text/html');res.end(await readFile(new URL('../'+path,import.meta.url)));}catch{res.writeHead(500);res.end();}});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
@@ -83,6 +83,24 @@ try{
  await page.locator('#addTrade').click();assert.match(await page.locator('#journalNotice').innerText(),/already recorded/);
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('0dteJournal')).length),2);
  assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ // Production fallback is discoverable, and cannot prefill a trade or watch.
+ const publicOnly={source:'Nasdaq public chain',contract_id:'TEST-public',expiry:'2026-11-02',dte:0,side:'call',strike:10,bid:.19,ask:.20,delta:0,greeks_verified:false,quote_valid:true,delta_ok:false,tight_spread:true,volume:100};
+ scan={...base,scan_id:'research-contract',market_date:'2026-11-02',generated_at:'2026-11-02T14:50:00Z',candidates:[{...row('PASS'),market_date:'2026-11-02',bar_complete:true,options:[publicOnly]}]};
+ await page.locator('#check').click();
+ const showResearch=page.getByRole('button',{name:'Show all matching contracts',exact:true});
+ await showResearch.waitFor({state:'visible'});
+ assert.equal(await page.locator('#state').inputValue(),'ACTIVE');
+ await showResearch.click();
+ await page.locator('#board .contract-preview').getByText('UNVERIFIED SUGGESTION',{exact:true}).waitFor();
+ assert.equal(await page.locator('#state').inputValue(),'ALL');
+ assert.equal(await page.locator('#onlyContracts').inputValue(),'contracts');
+ await page.locator('#board .contract-preview').getByText('TOP WATCH CONTRACT · NO QUALIFYING TRIGGER',{exact:true}).waitFor();
+ assert.match(await page.locator('#board .contract-preview').innerText(),/profit odds not estimated/i);
+ await page.clock.fastForward(10*60000);
+ await page.locator('#board .contract-preview').getByText('HISTORICAL SUGGESTION',{exact:true}).waitFor();
+ assert.equal(await page.locator('#board [data-watch]').count(),0);
+ assert.equal(await page.locator('#board .purchase-action button').innerText(),'Record an option purchase');
+ assert.deepEqual(errors,[]);
  console.log('Contract watch render, transition, removal and mobile width passed');
  await page.close();
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
