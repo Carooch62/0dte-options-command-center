@@ -26,12 +26,28 @@ const exportTestSuggestion=$('export-test-suggestion');
 if(previewMode&&exportTestSuggestion){
  exportTestSuggestion.hidden=false;
  exportTestSuggestion.onclick=()=>{
-  const payload=displayedHandoff, at=Date.parse(payload?.display.rendered_at);
-  if(!payload||busy||Date.now()-at>1000||Date.now()<at||capturedTestBatch!==scanner)return;
+  const payload=displayedHandoff, now=Date.now(), notice=$('test-suggestion-export-status');
+  if(!payload||busy||capturedTestBatch!==scanner){
+   notice.textContent='No current displayed suggestion is ready to export.';return;
+  }
+  const at=Date.parse(payload.display.rendered_at), bar=Date.parse(payload.display.bar_end),
+   generated=Date.parse(payload.display.generated_at), observed=Date.parse(payload.quote.observed_at),
+   close=Date.parse(payload.display.session.close_at),deadline=Date.parse(payload.trade_by);
+  if(![now,at,bar,generated,observed,close,deadline].every(Number.isFinite)||now<at||
+    now-bar>480000||now-generated>480000||now-observed>60000||now>=close||now>=deadline){
+   notice.textContent='The setup or quote is no longer current. Reload or import a fresh exact quote before exporting.';return;
+  }
+  if(now-at>1000){notice.textContent='Wait for the next update with this tab open, then retry if the same suggestion is still shown.';return;}
+  const windows=displayedSuggestionWindows(payload);
+  const missing=[5,10,15].filter(m=>!windows.some(w=>w.key===String(m)));
+  const shortened=windows.filter(w=>Date.parse(w.to)-Date.parse(w.from)<60000).map(w=>w.key);
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob), a=document.createElement('a');
   a.href=url;a.download='isolated-displayed-suggestion.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
-  exportedSuggestionWindows=displayedSuggestionWindows(payload);renderSuggestionClock();
+  exportedSuggestionWindows=windows;renderSuggestionClock();
+  notice.textContent='Download requested. Confirm the file was saved and keep the first capture timetable.'
+   +(missing.length?' Research only: '+missing.join(', ')+' min window unavailable before close or contract cutoff.':'')
+   +(shortened.length?' Shortened window: '+shortened.join(', ')+' min. Use the exact UTC cutoff.':'');
  };
 }
 
@@ -209,7 +225,7 @@ function render(){
  previewControls();
  return rows;
 }
-if(previewMode){$('book-capture-clock').hidden=true;$('validation-clock').hidden=true;$('test-suggestion-clock').hidden=false;$('load-test-batch').hidden=false;$('test-import-help').hidden=false;$('private-connection-section').hidden=true;$('private-sign-in-footer').hidden=true;$('capture-instructions').hidden=true;$('quote-page-eyebrow').textContent='ISOLATED TEST · LOCAL QUOTE REVIEW';$('capture-action').textContent='Review isolated research and imported quote evidence.';$('batch-intro').textContent='Load the latest bounded test-branch research batch. It contains public contract identities only. Import a separate quote-only file to compare exact broker metadata and original timestamps; stale observations cannot confirm an entry.';$('quote-step-heading').textContent='2 · Import quote evidence';$('connection-state').textContent='Isolated test: private brokerage routes are intentionally disabled. Import a quote-only file for local review.';$('status').textContent='Load the isolated test batch, then import a quote-only research file if available.';}
+if(previewMode){$('test-suggestion-export-status').hidden=false;$('book-capture-clock').hidden=true;$('validation-clock').hidden=true;$('test-suggestion-clock').hidden=false;$('load-test-batch').hidden=false;$('test-import-help').hidden=false;$('private-connection-section').hidden=true;$('private-sign-in-footer').hidden=true;$('capture-instructions').hidden=true;$('quote-page-eyebrow').textContent='ISOLATED TEST · LOCAL QUOTE REVIEW';$('capture-action').textContent='Review isolated research and imported quote evidence.';$('batch-intro').textContent='Load the latest bounded test-branch research batch. It contains public contract identities only. Import a separate quote-only file to compare exact broker metadata and original timestamps; stale observations cannot confirm an entry.';$('quote-step-heading').textContent='2 · Import quote evidence';$('connection-state').textContent='Isolated test: private brokerage routes are intentionally disabled. Import a quote-only file for local review.';$('status').textContent='Load the isolated test batch, then import a quote-only research file if available.';}
 $('load-test-batch').onclick=async()=>{
  if(!previewMode||busy)return;
  busy=true;render();
