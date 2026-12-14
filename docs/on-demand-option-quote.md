@@ -1,0 +1,9 @@
+# On-demand exact option quote verification
+
+This is an isolated-test, read-only module. It does not fetch from Robinhood, send private files to the server, start a scan, or change ranking, alerts, trade eligibility, or orders. Refresh is an explicit operator action on the existing signed-in quote page, never a browser or server polling loop.
+
+1. Open **On-demand exact quote verification** on the isolated Quotes page. Load a fresh test scan and select one contract from its bounded batch. Download the exact-contract request. It contains only the displayed contract, scan ID and immutable scan revision, not account or broker identifiers.
+2. On the existing signed-in Quotes page (not the isolated preview), import that file as a scanner snapshot. Ask that page to match the exact contract and take a quote. Export **quotes for brokerage review** and return to the test module. Import only that quote-only JSON; accounts, orders, and underlying bars must not be included.
+3. Check the quote clocks and exact contract. Old/mismatched/ambiguous quotes, missing bid/ask size or signed Greeks, stale bars and closed sessions do not show current prices. Quote evidence stays in tab memory and expires as the provider or stock clock ages. The display is not a signed provider attestation, proof of a fill, or a completed 5/10/15 session.
+
+The isolated build includes this page; default builds exclude it. Even if the page is served elsewhere, it does not initialize outside the isolated test host. The test worker never needs the private quote routes for this module. Before any production promotion, verify a normal-session round trip with a real exact quote, ship separately after review, and recheck quote freshness, scanner isolation and provider permission. Do not infer permission for unattended requests from a working manual connection.
