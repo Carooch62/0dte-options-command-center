@@ -34,7 +34,7 @@ async function harness(responses=[],storage=new Map(),prime=true,consent=()=>tru
  const id='bbdbf613-f3e0-4f68-9cc7-fc090ca84e24';const now=new Date().toISOString();
  if(prime){await load('scanner',{candidates:[{ticker:'SPY',options:[{strike:778,side:'call',expiry:'2026-10-12'}]}]});
  await load('research',{format:'robinhood-research-v1',retrieved_at:now,accounts:[],bars:[],observations:[{instrument:{id,chain_symbol:'SPY',strike_price:778,type:'call',expiration_date:'2026-10-12',trade_value_multiplier:100,state:'active',tradability:'tradable',sellout_datetime:'2099-01-01T00:00:00Z'},quote:{instrument_id:id,bid_price:'.80',ask_price:'.81',updated_at:now},received_at:now}]});
- }return {get,load,tick,calls,storage,downloads};
+ }return {get,load,tick,calls,storage,downloads,setTime:v=>{time=v;}};
 }
 const testHealth=({scan_id,generated_at,market_session})=>({scan_id,generated_at,market_session});
 const emptyTestBatch=(scan_id,generated_at)=>({format:'candidate-identities-v1',environment:'isolated_test',selection_policy:'private-delta-handoff-v2',generated_at,scan_id,market_session:'OPEN',max_per_ticker:2,candidates:[],included_contracts:0,total_contracts:0,qualifying_contracts:0,omitted_contracts:0});
@@ -344,7 +344,12 @@ test('isolated export matches the rendered winner and original receipt, omitting
    quote:{instrument_id:id,bid_price:'1.84',ask_price:'1.86',ask_size:2,bid_size:1,updated_at:datetime(now-2),delta:'.40',theta:'-.01'},received_at:datetime(now)}]};
  await h.load('research',pack);
  assert.equal(button.disabled,false,h.get('status').textContent+' || '+h.get('quote-summary').textContent);
+ h.setTime(now+1200);
  button.onclick();
+ assert.equal(h.downloads.length,0);
+ assert.match(h.get('test-suggestion-export-status').textContent,/next update/);
+ h.setTime(now);h.tick();button.onclick();
+ assert.match(h.get('test-suggestion-export-status').textContent,/Confirm the file/);
  assert.equal(h.downloads[0].name,'isolated-displayed-suggestion.json');
  const output=await h.downloads[0].blob.text(), file=JSON.parse(output);
  assert.equal(output.includes(id),false);
@@ -363,6 +368,14 @@ test('isolated export matches the rendered winner and original receipt, omitting
  assert.equal(h.get('book-capture-clock').hidden,true);
  assert.match(h.get('test-suggestion-clock').textContent,/5m 15:10:05\.000–15:11:05\.000 UPCOMING/);
  assert.deepEqual(displayedSuggestionWindows(file),frozen.checkpoints.filter(x=>['5','10','15'].includes(x.key)));
+ h.setTime(now+59_998);h.tick();h.setTime(now+60_000);button.onclick();
+ assert.equal(h.downloads.length,1);
+ assert.match(h.get('test-suggestion-export-status').textContent,/no longer current/);
+ h.setTime(now);
+ await h.load('research',{...pack,observations:[{...pack.observations[0],received_at:datetime(now+1),instrument:{...pack.observations[0].instrument,sellout_datetime:datetime(now+13*60_000)}}]});
+ h.setTime(now+1);h.tick();button.onclick();
+ assert.match(h.get('test-suggestion-export-status').textContent,/15 min window unavailable/);
+ assert.equal(h.downloads.length,2);
  await h.load('scanner',batch);
  await h.load('research',pack);
  assert.equal(button.disabled,true);

@@ -575,7 +575,8 @@ def main():
             if x: rows.append(x)
     print(json.dumps({'stage':'prices_complete','rows':len(rows)}),flush=True)
     rows.sort(key=lambda x:num(x['score']),reverse=True)
-    news_rows,news_selection=select_news(rows)
+    news_rows,news_selection=(select_news(rows,test_priority=True,session=info['session'])
+                              if os.getenv('ISOLATED_TEST')=='true' else select_news(rows))
     add_news(news_rows)
     print(json.dumps({'stage':'news_complete'}),flush=True)
     for x in rows:
