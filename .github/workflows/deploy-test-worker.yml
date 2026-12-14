@@ -25,6 +25,8 @@ jobs:
       - name: Test browser and Worker code
         run: node --test tests/*.test.mjs
       - name: Build assets
+        env:
+          INCLUDE_ISOLATED_QUOTE_REVIEW: 'true'
         run: node scripts/build-assets.mjs
       - name: Keep test navigation on the isolated host
         run: |
@@ -44,6 +46,12 @@ jobs:
           if source.count('__ISOLATED_BUILD_SHA__')!=1:
               raise SystemExit('Missing or duplicate isolated build stamp')
           panel.write_text(source.replace('__ISOLATED_BUILD_SHA__',sha))
+          page=Path('public/candidate-quotes.html')
+          link='<p><a href="/on-demand-option-quote.html">Open on-demand exact quote verification</a></p>'
+          text,count=re.subn(r'(<p id="test-import-help"[^>]*>[^<]*</p>)',lambda m:m[1]+link,page.read_text())
+          if count!=1:
+              raise SystemExit('Missing or duplicate isolated quote module navigation anchor')
+          page.write_text(text)
           for p in Path('public').iterdir():
               if p.suffix in ('.html','.js','.css'):
                   text=p.read_text()

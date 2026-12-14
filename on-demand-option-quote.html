@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>On-demand option quote · Isolated test</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10202b;color:#edf6fa}
+main{box-sizing:border-box;width:min(100%,44rem);margin:0 auto;padding:1.2rem} h1{font-size:1.7rem}
+a{color:#9bd8ff} section{background:#172d3b;border:1px solid #466072;border-radius:.9rem;margin:1rem 0;padding:1rem}
+label,button,select,input{display:block} button,select,input{box-sizing:border-box;width:100%;min-height:44px;font:inherit;margin:.5rem 0}
+p,li{line-height:1.5} #details{overflow-wrap:anywhere} [hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<p id="availability">Available on the isolated test dashboard only.</p>
+<div id="module" hidden>
+<a href="/candidate-quotes">Back to test quotes</a>
+<h1>Verify an option quote</h1>
+<p>Check one exact option against a fresh test scan. This is an on-demand quote check, not a trade recommendation or streaming feed.</p>
+<section>
+<h2>1. Pick the scanner contract</h2>
+<button id="load" type="button">Load latest test scan</button>
+<label for="contract">Contract</label><select id="contract" disabled><option value="">Load a test scan first</option></select>
+<button id="download" type="button" disabled>Download exact contract for quote lookup</button>
+<p id="scan-status" role="status"></p>
+</section>
+<section>
+<h2>2. Bring back the manual quote</h2>
+<p>In the existing signed-in Quotes page, import the exact contract file as a scanner snapshot. Select <strong>Match contracts and fetch live quotes</strong>, then <strong>Export quotes for brokerage review</strong>. Import that quote-only file below. No account or order data belongs here.</p>
+<label for="quotes">Import quote-only JSON</label><input id="quotes" type="file" accept=".json,application/json" disabled>
+<p id="import-status" role="status"></p>
+<h3 id="result">No quote reviewed</h3>
+<p id="book"></p>
+<details id="details" hidden><summary>Quote evidence and checks</summary><p id="clocks"></p></details>
+</section></div>
+<script type="module" src="./on-demand-option-quote-panel.js"></script>
+</main></body></html>
