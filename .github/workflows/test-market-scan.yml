@@ -6,8 +6,9 @@ on:
     paths: ['.github/workflows/test-market-scan.yml']
   workflow_dispatch:
   schedule:
-    # 9:40 a.m. ET across daylight and standard time. GitHub may queue scheduled runs late.
-    - cron: '40 13,14 * * 1-5'
+    # Keep the intended local slot through DST; the runner may still start late.
+    - cron: '40 9 * * 1-5'
+      timezone: America/New_York
 permissions:
   contents: write
 concurrency:
@@ -23,7 +24,9 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "$EVENT_NAME" = schedule ] && [ "$(TZ=America/New_York date +%H)" != "09" ]; then
+          NY_TIME="$(TZ=America/New_York date +%H%M)"
+          if [[ "$EVENT_NAME" == schedule && ( "$NY_TIME" < 0940 || "$NY_TIME" > 1015 ) ]]; then
+            echo "Scheduled isolated scan skipped at ${NY_TIME} ET; eligible slot is 0940–1015 ET."
             echo 'run_scan=false' >> "$GITHUB_OUTPUT"
           else
             echo 'run_scan=true' >> "$GITHUB_OUTPUT"
