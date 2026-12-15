@@ -74,6 +74,46 @@ A dedicated conditional follow-up now rechecks this queue hourly on weekdays dur
 
 Follow-up release: [PR150](https://github.com/Carooch62/0dte-options-command-center/pull/150) merged quote-validation export, the IWM stock outcome matcher/scheduled report and this unblock queue. Verification passed 186 Python, 317 Node and 18 Worker tests plus phone/desktop browser suites and Worker dry run. [Worker deployment 44668572840](https://github.com/Carooch62/0dte-options-command-center/actions/runs/44668572840) and [isolated IWM review 44668598111](https://github.com/Carooch62/0dte-options-command-center/actions/runs/44668598111) succeeded. The initial report correctly waits for five covered sessions; no live quote/alert acceptance is implied. Broker read access was checked independently: executable record retrieval is possible now, while fees and hosted autofill remain separate prerequisites. No private reconciliation details are stored here.
 
+## December 15 closing-review follow-up
+
+- **A06 — collection completeness.** On December 15 the separate dated closing
+  file was not visible on either main or the isolated test branch at the follow-up
+  check. Coverage is unknown, not zero. The prior session's scheduled late
+  recovery succeeded: [production run 49549850186](https://github.com/Carooch62/0dte-options-command-center/actions/runs/49549850186)
+  captured 203/203 exact final bars at 08:21:56 ET on December 15, and
+  [isolated run 49549365759](https://github.com/Carooch62/0dte-options-command-center/actions/runs/49549365759)
+  captured 199/199 at 08:19:22 ET. These are post-close public stock bars,
+  not timely capture acceptance or option-entry evidence. Let the existing
+  recovery workflow run; do not dispatch an extra scan.
+- **A01/A05 — staging evidence.** The latest verified OPEN packet on
+  `staging-next-20261117` was generated December 3 at 13:39:23 ET
+  ([run 47176110085](https://github.com/Carooch62/0dte-options-command-center/actions/runs/47176110085));
+  its health file was updated at 13:40:23 ET and marked DEGRADED.
+  December 15's [staging run 49522087639](https://github.com/Carooch62/0dte-options-command-center/actions/runs/49522087639)
+  skipped collection and publication. This is not a fresh OPEN packet.
+- **U01/U04 — exact suggestion evidence.** The December 15 final intraday
+  [production scan](https://github.com/Carooch62/0dte-options-command-center/actions/runs/49645507868)
+  had four successful public option chains out of 75 attempted and an empty
+  published research batch at that snapshot. This does not establish zero
+  suggestions or qualified misses for the session. Isolated diagnostics and
+  manual exact-quote verification are merged to test in
+  [PR211](https://github.com/Carooch62/0dte-options-command-center/pull/211)
+  and [PR210](https://github.com/Carooch62/0dte-options-command-center/pull/210);
+  those changes are not production display evidence.
+  [PR200](https://github.com/Carooch62/0dte-options-command-center/pull/200)
+  covers offline validation of frozen candidate sets, and
+  [PR203](https://github.com/Carooch62/0dte-options-command-center/pull/203)
+  covers pinned ranking replay. Both remain review work; replay is not live
+  display evidence. Next: test prospective capture of the exact displayed
+  contract and terms, rank/build/scan and selected input range, catalyst source
+  and availability clock, and timestamped entry ask with quote quality.
+  Keep private 5/10/15-minute quotes separate from public 5/15/30 research.
+  Exact-live collection under owner authorization and actual token renewal
+  retain separate acceptance gates. No ranking change is proposed from this sample.
+- **Publication.** The checked [Pages deployment](https://github.com/Carooch62/0dte-options-command-center/actions/runs/49645864049)
+  succeeded December 15 at 16:04:27 ET. It is distinct from GitHub Worker
+  deploys, the legacy Cloudflare preview check, closing bars, and broker verification.
+
 ## November 20 dashboard/scanner quality follow-up — review pending
 
 The checked public snapshot `816d0728-5008-4080-aee3-2e7423cfc768` received
