@@ -4,12 +4,25 @@ import {scanIsFresh,quoteSubjects,exactQuoteRequestFile,acceptOnDemandQuotePack,
 const labels={
  SCAN_NOT_CURRENT:'Load a fresh test scan',NO_EXACT_SELECTION:'Select the exact contract',BAR_NOT_CURRENT:'The stock bar is no longer current',
  QUOTE_NOT_IMPORTED:'No quote imported for review',QUOTE_NOT_VERIFIED:'Quote not verified',FRESH_QUOTE_MATCHED:'Fresh imported quote matched'};
+const stopLabels={VOLUME:'volume below 20 contracts',SPREAD:'spread limit',BOOK_OR_STRIKE:'unusable quote or too far from the stock price',
+ EXPIRY:'outside 0–14 days',SIDE:'wrong direction',ASK:'no valid ask',DELTA:'delta outside the allowed range',IDENTITY:'invalid contract identity'};
+export function triggerStopText(row){
+ if(!row.passed)return 'Stock checks stopped here: '+(row.stock_reasons?.join(' · ')||'setup not confirmed');
+ if(row.published>0)return `Quote review: ${row.published} exact contract${row.published===1?'':'s'} available in the contract picker.`;
+ if(row.screened>0)return 'Batch limit: qualifying public candidates were not included for quote review.';
+ const reasons=Object.entries(row.rejected||{}).filter(([tag,n])=>Object.hasOwn(stopLabels,tag)&&Number.isSafeInteger(n)&&n>0);
+ if(!reasons.length)return 'Contract checks: no usable contract rows were available in this scan.';
+ const near=reasons.filter(([tag])=>['VOLUME','SPREAD','DELTA'].includes(tag));
+ const earlier=reasons.filter(([tag])=>!['VOLUME','SPREAD','DELTA'].includes(tag));
+ const list=entries=>entries.map(([tag,n])=>`${n} ${stopLabels[tag]}`).join(', ');
+ return 'Contract checks: '+(near.length?list(near)+(earlier.length?'; other rows dropped earlier ('+list(earlier)+')':''):list(earlier))+'. No contract reached quote review.';
+}
 export function mountOnDemandQuotePanel(doc,env){
  if(env.hostname!=='0dte-options-command-center-test.h69htk56cq.workers.dev')return;
  const el=id=>doc.getElementById(id);
  const select=el('contract'), input=el('quotes'), btn=el('load'), download=el('download');
  el('availability').hidden=true;el('module').hidden=false;
- let batch=null,evidence=null,busy=false,importVersion=0;
+ let batch=null,evidence=null,busy=false,importVersion=0,stopsState;
  const load=isolatedPacketLoader(async path=>{
   const reply=await env.fetch(path,{cache:'no-store',signal:AbortSignal.timeout(12000)});
   if(!reply.ok)throw Error('No current isolated regular-session scan is available.');
@@ -19,6 +32,24 @@ export function mountOnDemandQuotePanel(doc,env){
  function render(){
   const res=reviewOnDemandQuote(batch,select.value,evidence,env.now());
   const fresh=scanIsFresh(batch,env.now());
+  const stops=fresh&&!busy?batch.trigger_stops:null;
+  const stopKey=stops||(!batch||busy?'empty':fresh?'older':'expired');
+  if(stopsState!==stopKey){
+   stopsState=stopKey;
+   const rows=Array.isArray(stops?.rows)?stops.rows:[];
+   const list=el('stop-rows');
+   list.hidden=!rows.length;
+   list.replaceChildren(...rows.slice(0,150).map(row=>{
+    const item=doc.createElement('li');
+    item.textContent=row.ticker+' · '+triggerStopText(row);
+    return item;
+   }));
+   txt('stop-summary',Array.isArray(stops?.rows)?
+    (stops.total>rows.length?`Showing ${rows.length} of ${stops.total} triggered or confirmed stocks.`:
+     rows.length?`${rows.length} triggered or confirmed stocks in this scan.`:'No triggered or confirmed stocks in this scan.'):
+    stopKey==='older'?'This scan did not include stop reasons. Load a newer test scan.':
+    stopKey==='expired'?'This scan is no longer current. Load a fresh test scan.':'Load a test scan to see its trigger checks.');
+  }
   input.disabled=busy||!fresh||!select.value;
   download.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
   txt('result',labels[res.status]);

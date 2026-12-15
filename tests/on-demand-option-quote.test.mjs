@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {quoteOnlyResearchPack} from '../quote-review-bridge.js';
 import {scanIsFresh,quoteSubjects,exactQuoteRequestFile,acceptOnDemandQuotePack,reviewOnDemandQuote} from '../on-demand-option-quote.js';
-import {mountOnDemandQuotePanel} from '../on-demand-option-quote-panel.js';
+import {mountOnDemandQuotePanel,triggerStopText} from '../on-demand-option-quote-panel.js';
 const now=Date.parse('2026-12-14T17:00:15Z'), iso=t=>new Date(t).toISOString(), id='22222222-2222-4222-8222-222222222222';
 const expiry='2026-12-18', scan_id='test-review';
 const instrument={id,chain_symbol:'TEST',expiration_date:expiry,type:'call',strike_price:'100',state:'active',tradability:'tradable',
@@ -63,12 +63,13 @@ test('the panel fetches only on press, loads evidence locally and expires withou
  const doc={getElementById:get,createElement:make};
  const env={hostname:'0dte-options-command-center-test.h69htk56cq.workers.dev',now:()=>date,
   setInterval:f=>ticks.push(f),download:f=>downloads.push(f),fetch:async path=>{
-   calls.push(path);return Response.json({format:'isolated-quote-packet-v1',revision:batch.scan_revision,batch,health:batch});
+   calls.push(path);return Response.json({format:'isolated-quote-packet-v1',revision:batch.scan_revision,batch:{...batch,trigger_stops:{total:1,rows:[{ticker:'QUIET',passed:true,published:0,screened:0,rejected:{VOLUME:10}}]}},health:batch});
   }};
  mountOnDemandQuotePanel(doc,{...env,hostname:'production.invalid'});assert.equal(nodes.size,0);
  mountOnDemandQuotePanel(doc,env);
  assert.equal(calls.length,0);await get('load').onclick();
  assert.deepEqual(calls,['/data/isolated-quote-packet.json']);
+ assert.equal(get('stop-rows').hidden,false);assert.match(get('stop-summary').textContent,/1 triggered/);
  const sel=get('contract');sel.value=x.selector;sel.onchange();get('download').onclick();
  assert.equal(downloads[0].candidates[0].options.length,1);
  get('quotes').files=[{size:100,text:async()=>JSON.stringify(pack())}];await get('quotes').onchange();
@@ -76,4 +77,22 @@ test('the panel fetches only on press, loads evidence locally and expires withou
  assert.equal(get('result').textContent,'Fresh imported quote matched');
  date+=60_000;ticks[0]();assert.equal(get('book').textContent,'');
  assert.equal(get('result').textContent,'Quote not verified');assert.equal(calls.length,1);
+});
+
+import {projectCandidates} from '../private-candidates.js';
+test('isolated stop reasons identify the check without changing the selected batch',()=>{
+ const base={...batch,generated_at:iso(now),candidates:[]};
+ const book={...batch.candidates[0].options[0],ask:.23,dte:4,quote_valid:true,near_atm:true,usable_spread:true,volume:19,delta_ok:false,greeks_verified:false,delta:0};
+ const stock=(ticker,passed,opts)=>({ticker,execution_state:'TRIGGERED',setup_qualified:passed,direction:'UP',qualification_reasons:passed?[]:['Momentum and acceleration confirmation missing'],options:opts});
+ base.candidates=[stock('QUIET',true,[book]),stock('READY',true,[{...book,volume:20}]),stock('STOCK',false,[])];
+ const opts={environment:'isolated_test'};
+ const {trigger_stops,...actual}=projectCandidates(base,{...opts,includeStopReasons:true});
+ assert.deepEqual(actual,projectCandidates(base,opts));
+ assert.equal(projectCandidates(base,{includeStopReasons:true}).trigger_stops,undefined);
+ assert.equal(trigger_stops.total,3);
+ assert.match(triggerStopText(trigger_stops.rows[0]),/1 volume below 20 contracts/);
+ assert.match(triggerStopText(trigger_stops.rows[1]),/Quote review: 1 exact contract/);
+ assert.match(triggerStopText(trigger_stops.rows[2]),/Stock checks stopped here/);
+ assert.match(triggerStopText({passed:true,published:0,screened:3}),/Batch limit/);
+ assert.match(triggerStopText({passed:true,published:0,screened:0,rejected:{}}),/no usable contract rows/);
 });

@@ -11,28 +11,37 @@ export function contractRequest(body){
  });
  const keys=rows.map(c=>JSON.stringify(c));if(new Set(keys).size!==keys.length)throw Error('Duplicate contract identity');return rows;
 }
-export function projectCandidates(snapshot,{environment='production',source='main / market-dashboard.json'}={}){
+export function projectCandidates(snapshot,{environment='production',source='main / market-dashboard.json',includeStopReasons=false}={}){
  if(!Array.isArray(snapshot?.candidates)||!Number.isFinite(Date.parse(snapshot.generated_at)))throw Error('Scanner snapshot is invalid');
  const qa=environment==='isolated_test'?ISOLATED_QA_UNCAPPED:null;
- const selected=[],seen=new Set(),groups=[];let total=0,priceQualifying=0,eligible=0;
+ const selected=[],seen=new Set(),groups=[],stops=[];
+ const collect=environment==='isolated_test'&&includeStopReasons===true;let total=0,priceQualifying=0,eligible=0;
  for(const c of snapshot.candidates){
   const screened=[];
+  const trigger=collect&&['TRIGGERED','CONFIRMED'].includes(c.execution_state)&&/^[A-Z0-9.-]{1,12}$/.test(c.ticker);
+  const rejected={};
+  const miss=reason=>{if(trigger)rejected[reason]=(rejected[reason]||0)+1;};
   for(const o of [...(c.options||[]),...Object.values(c.expiry_groups||{}).flatMap(g=>g?.options||[])]){
-   let identity;try{identity=contractRequest({contracts:[{...o,ticker:c.ticker}]})[0];}catch{continue;}
+   let identity;try{identity=contractRequest({contracts:[{...o,ticker:c.ticker}]})[0];}catch{miss('IDENTITY');continue;}
    const key=JSON.stringify(identity);if(seen.has(key))continue;seen.add(key);total++;
-   const ask=num(o.ask);if(!(qa?askInRange(ask,qa):ask>0&&ask<=.30))continue;priceQualifying++;
+   const ask=num(o.ask);if(!(qa?askInRange(ask,qa):ask>0&&ask<=.30)){miss('ASK');continue;}priceQualifying++;
    // Reuse published research screens; never turn absent evidence into a pass.
-   if(['UP','DOWN'].includes(c.direction)&&o.side!==(c.direction==='UP'?'call':'put'))continue;
-   if(o.quote_valid!==true||o.near_atm!==true||o.usable_spread!==true||!(num(o.volume)>=20)||!Number.isInteger(o.dte)||o.dte<0||o.dte>14)continue;
+   if(['UP','DOWN'].includes(c.direction)&&o.side!==(c.direction==='UP'?'call':'put')){miss('SIDE');continue;}
+   if(!Number.isInteger(o.dte)||o.dte<0||o.dte>14){miss('EXPIRY');continue;}
+   if(o.quote_valid!==true||o.near_atm!==true){miss('BOOK_OR_STRIKE');continue;}
+   if(!(num(o.volume)>=20)){miss('VOLUME');continue;}
+   if(o.usable_spread!==true){miss('SPREAD');continue;}
    // A missing public Greek may be verified privately; an observed out-of-range delta cannot.
    const pendingDelta=o.delta_ok!==true&&o.greeks_verified===false&&num(o.delta)===0;
-   if(o.delta_ok!==true&&!pendingDelta)continue;
+   if(o.delta_ok!==true&&!pendingDelta){miss('DELTA');continue;}
    eligible++;screened.push({identity,option:o,ask,stock:c});
   }
   // Spend the two verification slots on contracts aligned with the stock move first.
   const aligned=item=>item.stock.direction===(item.option.side==='call'?'UP':'DOWN')?1:0;
   screened.sort((a,b)=>aligned(b)-aligned(a)||(Number.isFinite(num(b.option.contract_score))?num(b.option.contract_score):-Infinity)-(Number.isFinite(num(a.option.contract_score))?num(a.option.contract_score):-Infinity));
   if(screened.length)groups.push(screened);
+  if(trigger)stops.push({ticker:c.ticker,passed:c.setup_qualified===true,screened:screened.length,rejected,
+   stock_reasons:(Array.isArray(c.qualification_reasons)?c.qualification_reasons:[]).filter(v=>typeof v==='string').slice(0,4).map(v=>v.slice(0,110))});
  }
  // Prefer a confirmed stock setup within the bounded verification cohort.
  const priority=group=>group[0].stock.setup_qualified===true?(['TRIGGERED','CONFIRMED'].includes(group[0].stock.execution_state)?2:1):0;
@@ -51,7 +60,8 @@ export function projectCandidates(snapshot,{environment='production',source='mai
  const sameDayCoverage=environment==='isolated_test'&&coverageKeys.some(key=>Object.hasOwn(coverage??{},key))
   ? Object.fromEntries(coverageKeys.map(key=>[key,coverage[key]??0]))
   : null;
- return {format:'candidate-identities-v1',selection_policy:'private-delta-handoff-v2',environment,source,generated_at:snapshot.generated_at,scan_id:snapshot.scan_id??null,market_session:snapshot.market_session??null,...(qa?{qa_ask_range:qa}:{}),candidates:selected,...(sameDayCoverage?{same_day_chain_coverage:sameDayCoverage}:{}),setup_rejection_counts,scanned_contracts:total,price_qualifying_contracts:priceQualifying,research_rejected_contracts:priceQualifying-eligible,total_contracts:eligible,qualifying_contracts:eligible,included_contracts:selected.length,omitted_contracts:eligible-selected.length,max_per_ticker:2,selection:`Research ask ${qa?"any finite positive ask (isolated QA only)":"> $0 and <= $0.30"}; published quote, volume >=20, near-ATM and usable-spread checks required; missing public delta awaits private verification; DTE 0–14. At most 2 per ticker, using scanner ticker order and published contract scores. Live quote and trading eligibility remain separate.`,ranking_effect:'NONE'};
+ const trigger_stops=collect?{total:stops.length,rows:stops.slice(0,150).map(row=>({...row,published:perTicker.get(row.ticker)||0}))}:null;
+ return {...(trigger_stops?{trigger_stops}:{}),format:'candidate-identities-v1',selection_policy:'private-delta-handoff-v2',environment,source,generated_at:snapshot.generated_at,scan_id:snapshot.scan_id??null,market_session:snapshot.market_session??null,...(qa?{qa_ask_range:qa}:{}),candidates:selected,...(sameDayCoverage?{same_day_chain_coverage:sameDayCoverage}:{}),setup_rejection_counts,scanned_contracts:total,price_qualifying_contracts:priceQualifying,research_rejected_contracts:priceQualifying-eligible,total_contracts:eligible,qualifying_contracts:eligible,included_contracts:selected.length,omitted_contracts:eligible-selected.length,max_per_ticker:2,selection:`Research ask ${qa?"any finite positive ask (isolated QA only)":"> $0 and <= $0.30"}; published quote, volume >=20, near-ATM and usable-spread checks required; missing public delta awaits private verification; DTE 0–14. At most 2 per ticker, using scanner ticker order and published contract scores. Live quote and trading eligibility remain separate.`,ranking_effect:'NONE'};
 }
 
 export function validateBatch(s){

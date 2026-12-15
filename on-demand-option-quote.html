@@ -25,6 +25,12 @@ p,li{line-height:1.5} #details{overflow-wrap:anywhere} [hidden]{display:none!imp
 <p id="scan-status" role="status"></p>
 </section>
 <section>
+<h2>Where triggers stopped</h2>
+<p id="stop-summary">Load a test scan to see its trigger checks.</p>
+<ul id="stop-rows" hidden></ul>
+<p>A contract reaching quote review has not completed a timed 5/10/15 capture.</p>
+</section>
+<section>
 <h2>2. Bring back the manual quote</h2>
 <p>In the existing signed-in Quotes page, import the exact contract file as a scanner snapshot. Select <strong>Match contracts and fetch live quotes</strong>, then <strong>Export quotes for brokerage review</strong>. Import that quote-only file below. No account or order data belongs here.</p>
 <label for="quotes">Import quote-only JSON</label><input id="quotes" type="file" accept=".json,application/json" disabled>

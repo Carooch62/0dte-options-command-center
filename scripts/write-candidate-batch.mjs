@@ -24,11 +24,11 @@ export async function writeCandidateBatch(directory='data'){
  const target=resolve(directory,'candidate-quote-batch.json'),temporary=target+'.tmp';
  try{
   const snapshot=JSON.parse(await readFile(resolve(directory,'market-dashboard.json'),'utf8'));
-  const batch=projectCandidates(snapshot,process.env.ISOLATED_TEST==='true'?{environment:'isolated_test',source:'test/post-20261119 / market-dashboard.json'}:{}),pilot=makeWatchQuoteSnapshot(snapshot);
+  const {trigger_stops,...batch}=projectCandidates(snapshot,process.env.ISOLATED_TEST==='true'?{includeStopReasons:true,environment:'isolated_test',source:'test/post-20261119 / market-dashboard.json'}:{}),pilot=makeWatchQuoteSnapshot(snapshot);
   const pilotJson=JSON.stringify(pilot);if(Buffer.byteLength(pilotJson)>65536)throw Error('Pilot batch exceeds bounded loader');
   await writeFile(pilotTemporary,pilotJson);await rename(pilotTemporary,pilotTarget);
   await writeFile(temporary,JSON.stringify(batch));await rename(temporary,target);
-  if(process.env.ISOLATED_TEST==='true')await writeIsolatedPublication(directory,batch);
+  if(process.env.ISOLATED_TEST==='true')await writeIsolatedPublication(directory,{...batch,trigger_stops});
   return {status:'AVAILABLE',included_contracts:batch.included_contracts,generated_at:batch.generated_at};
  }catch{
   if(process.env.ISOLATED_TEST==='true'){
