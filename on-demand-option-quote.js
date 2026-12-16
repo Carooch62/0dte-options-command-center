@@ -11,6 +11,11 @@ export function scanIsFresh(batch, now=Date.now()){
   /^test-[A-Za-z0-9_-]+$/.test(batch.scan_id||'')&&validIsolatedRevision(batch.scan_revision)&&
   Number.isFinite(start)&&Number.isFinite(end)&&Number.isFinite(generated)&&start<=generated&&generated<=now&&now<end&&now-generated<=ageLimit;
 }
+export function stockBarDeadline(batch,barEnd){
+ const bar=millis(barEnd), generated=millis(batch?.generated_at), open=millis(batch?.session_open_at), close=millis(batch?.session_close_at);
+ if(![bar,generated,open,close].every(Number.isFinite)||bar<open||bar>generated)return null;
+ return Math.min(bar+ageLimit,generated+ageLimit,close);
+}
 export function quoteSubjects(batch){
  if(batch?.environment!=='isolated_test'||!Array.isArray(batch.candidates)||batch.candidates.length>20)return [];
  const rows=batch.candidates.flatMap(c=>(c.options||[]).map(o=>{
@@ -24,8 +29,8 @@ export function exactQuoteRequestFile(batch, selector, now=Date.now()){
  if(!scanIsFresh(batch,now))throw Error('Load a fresh isolated scan first.');
  const x=quoteSubjects(batch).find(o=>o.selector===selector);
  if(!x)throw Error('Select one exact scanner contract.');
- const bar=millis(x.bar_end),g=millis(batch.generated_at);
- if(!Number.isFinite(bar)||bar<millis(batch.session_open_at)||bar>g||now-bar>ageLimit)throw Error('The selected contract’s stock bar is no longer current.');
+ const deadline=stockBarDeadline(batch,x.bar_end);
+ if(deadline===null||now>deadline)throw Error('The selected contract’s stock bar is no longer current.');
  return {format:'on-demand-exact-candidate-v1',source:'isolated_test',scan_id:batch.scan_id,scan_revision:batch.scan_revision,
   generated_at:batch.generated_at,candidates:[{ticker:x.ticker,options:[{contract_id:x.contract_id,expiry:x.expiry,side:x.side,strike:x.strike}]}]};
 }
@@ -39,8 +44,8 @@ export function reviewOnDemandQuote(batch, selector, evidence, now=Date.now()){
  if(!scanIsFresh(batch,now))return result('SCAN_NOT_CURRENT');
  const x=quoteSubjects(batch).find(o=>o.selector===selector);
  if(!x)return result('NO_EXACT_SELECTION');
- const bar=millis(x.bar_end), generated=millis(batch.generated_at), open=millis(batch.session_open_at);
- if(!Number.isFinite(bar)||bar<open||bar>generated||now-bar>ageLimit)return result('BAR_NOT_CURRENT');
+ const generated=millis(batch.generated_at), deadline=stockBarDeadline(batch,x.bar_end);
+ if(deadline===null||now>deadline)return result('BAR_NOT_CURRENT');
  if(!evidence)return result('QUOTE_NOT_IMPORTED');
  const sameScan=evidence.observations.filter(o=>o.scan_id===batch.scan_id);
  if(!sameScan.length)return result('QUOTE_NOT_VERIFIED',{reasons:['QUOTE_NOT_TIED_TO_THIS_SCAN']});
