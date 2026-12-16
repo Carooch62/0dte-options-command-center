@@ -89,3 +89,30 @@ test('isolated publishing drops mismatches and commits only the matching public 
   await assert.rejects(readFile(target),{code:'ENOENT'});
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+
+test('an aging branch response uses the commit-pinned isolated publication',async()=>{
+ const sha='a'.repeat(40), calls=[];
+ const old={...health,scan_id:'test-old',generated_at:iso(at-6*60000),session_open_at:iso(at-60*60000)};
+ const read=createIsolatedPacketReader(async url=>{
+  calls.push(url);
+  if(url.startsWith('https://api.github.com/'))return Response.json({ref:'refs/heads/test/post-20261119',object:{type:'commit',sha}});
+  const h=url.includes(sha)?health:old;
+  return Response.json({format:'isolated-quote-publication-v1',health:h,batch:{...batch,scan_id:h.scan_id,generated_at:h.generated_at}});
+ },()=>at);
+ assert.equal((await read()).batch.scan_id,'test-new');
+ assert.equal(calls.length,3);
+ assert.ok(calls[2].endsWith('/'+sha+'/data/isolated-quote-publication.json'));
+ await read();assert.equal(calls.length,3);
+});
+test('a denied ref preserves usable data and cannot rescue an expired packet',async()=>{
+ let now=at, refs=0;
+ const old={...health,scan_id:'test-old',generated_at:iso(at-7*60000),session_open_at:iso(at-60*60000)};
+ const read=createIsolatedPacketReader(async url=>{
+  if(url.startsWith('https://api.github.com/')){refs++;return new Response(null,{status:403});}
+  return Response.json({format:'isolated-quote-publication-v1',health:old,batch:{...batch,scan_id:old.scan_id,generated_at:old.generated_at}});
+ },()=>now);
+ assert.equal((await read()).batch.scan_id,'test-old');
+ now+=31_000; assert.equal((await read()).batch.scan_id,'test-old');assert.equal(refs,1);
+ now+=30_000;await assert.rejects(read,{code:'STALE'});assert.equal(refs,2);
+});
