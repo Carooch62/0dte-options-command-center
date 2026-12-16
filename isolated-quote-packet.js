@@ -1,26 +1,28 @@
-// One atomically published public test file. No GitHub API, broker state,
-// secrets or request-supplied paths are used here.
+// One atomically published public test file. No broker state, secrets, or
+// request-supplied paths are used here. The public ref is a bounded fallback.
 import {validateBatch} from './private-candidates.js';
 const root='Carooch62/0dte-options-command-center';
 const source=`https://raw.githubusercontent.com/${root}/test/post-20261119/data/isolated-quote-publication.json`;
+const refSource=`https://api.github.com/repos/${root}/git/ref/heads/test/post-20261119`;
+const immutableSource=sha=>`https://raw.githubusercontent.com/${root}/${sha}/data/isolated-quote-publication.json`;
 const stamp=value=>typeof value==='string'&&/(?:Z|[+-]\d{2}:\d{2})$/.test(value)?Date.parse(value):NaN;
-const clockLimit=8*60000, positiveCacheMs=30_000, failureCacheMs=10_000;
+const clockLimit=8*60000, positiveCacheMs=30_000, failureCacheMs=10_000, lagCheckMs=5*60_000, refRetryMs=60_000, fallbackTimeoutMs=1500;
 
 class PacketUnavailable extends Error {
  constructor(code){super(code==='STALE'?'Stale isolated publication':'Isolated packet unavailable');this.code=code;}
 }
 export const isolatedPacketFailureCode=error=>error instanceof PacketUnavailable?error.code:'UNAVAILABLE';
-async function json(fetcher,url,limit,label){
- try{return await readJson(fetcher,url,limit,label);}catch(error){
+async function json(fetcher,url,limit,label,timeout=8000){
+ try{return await readJson(fetcher,url,limit,label,timeout);}catch(error){
   if(error instanceof PacketUnavailable)throw error;
   throw new PacketUnavailable(label+'_FETCH');
  }
 }
-async function readJson(fetcher,url,limit,label){
+async function readJson(fetcher,url,limit,label,timeout){
  // Older Workers compatibility dates reject redirect:'error' before fetch.
  // Manual mode plus the 2xx check below rejects redirects without following them.
  const res=await fetcher(url,{headers:{Accept:'application/json','User-Agent':'0DTE-isolated-preview'},
-  redirect:'manual',signal:AbortSignal.timeout(8000)});
+  redirect:'manual',signal:AbortSignal.timeout(timeout)});
  if(!res?.ok){
   const suffix=({301:'REDIRECT',302:'REDIRECT',303:'REDIRECT',307:'REDIRECT',308:'REDIRECT',403:'FORBIDDEN',404:'NOT_FOUND',429:'RATE_LIMIT'})[res?.status]??'HTTP';
   throw new PacketUnavailable(label+'_'+suffix);
@@ -39,13 +41,13 @@ async function readJson(fetcher,url,limit,label){
  finally{try{reader.releaseLock();}catch{}}
 }
 export function createIsolatedPacketReader(fetcher,now=Date.now){
- let ready=null, failure=null, latest=null;
+ let ready=null, failure=null, latest=null, nextRefCheck=-Infinity;
  function accepts(packet,time){
   const generated=stamp(packet?.health?.generated_at),close=stamp(packet?.health?.session_close_at);
   return Number.isFinite(generated)&&Number.isFinite(close)&&generated<=time&&time-generated<=clockLimit&&time<close;
  }
- async function read(){
-  const artifact=await json(fetcher,source,192*1024,'PUBLICATION_READ');
+ async function read(url,timeout){
+  const artifact=await json(fetcher,url,192*1024,'PUBLICATION_READ',timeout);
   if(artifact?.format!=='isolated-quote-publication-v1')throw new PacketUnavailable('PUBLICATION_INVALID');
   const {health,batch:raw}=artifact;
   let b;
@@ -61,7 +63,28 @@ export function createIsolatedPacketReader(fetcher,now=Date.now){
    health:{scan_id:health.scan_id,market_session:'OPEN',generated_at:health.generated_at,session_open_at:health.session_open_at,session_close_at:health.session_close_at},
    batch:b};
   if(!accepts(packet,now())||(latest&&(generated<latest.at||generated===latest.at&&health.scan_id!==latest.id)))throw new PacketUnavailable('STALE');
-  latest={at:generated,id:health.scan_id};
+  return packet;
+ }
+ async function resolve(){
+  let packet, primaryError;
+  try{packet=await read(source);}catch(error){primaryError=error;}
+  const time=now();
+  const behind=packet?time-stamp(packet.health.generated_at)>=lagCheckMs:primaryError?.code==='STALE';
+  if(behind&&time>=nextRefCheck){
+   nextRefCheck=time+refRetryMs;
+   try{
+    const ref=await json(fetcher,refSource,8*1024,'TEST_REF',fallbackTimeoutMs);
+    const sha=ref?.object?.sha;
+    if(ref?.ref==='refs/heads/test/post-20261119'&&ref.object?.type==='commit'&&/^[a-f0-9]{40}$/.test(sha)){
+     const newer=await read(immutableSource(sha),fallbackTimeoutMs);
+     if(!packet||stamp(newer.health.generated_at)>stamp(packet.health.generated_at))packet=newer;
+    }
+   }catch{/* An unavailable public ref must not replace a usable atomic packet. */}
+  }
+  if(!packet)throw primaryError;
+  const generated=stamp(packet.health.generated_at);
+  if(!accepts(packet,now())||(latest&&(generated<latest.at||generated===latest.at&&packet.health.scan_id!==latest.id)))throw new PacketUnavailable('STALE');
+  latest={at:generated,id:packet.health.scan_id};
   return packet;
  }
  return async function current(){
@@ -70,7 +93,7 @@ export function createIsolatedPacketReader(fetcher,now=Date.now){
   if(failure&&time<failure.until)throw new PacketUnavailable(failure.code);
   // A Worker request owns its pending network I/O. Cache only settled values.
   try{
-   const packet=await read();
+   const packet=await resolve();
    ready={packet,until:now()+positiveCacheMs};
    failure=null;
    return packet;
