@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {quoteOnlyResearchPack} from '../quote-review-bridge.js';
-import {scanIsFresh,quoteSubjects,exactQuoteRequestFile,acceptOnDemandQuotePack,reviewOnDemandQuote} from '../on-demand-option-quote.js';
+import {scanIsFresh,stockBarDeadline,quoteSubjects,exactQuoteRequestFile,acceptOnDemandQuotePack,reviewOnDemandQuote} from '../on-demand-option-quote.js';
 import {mountOnDemandQuotePanel,triggerStopText} from '../on-demand-option-quote-panel.js';
 const now=Date.parse('2026-12-14T17:00:15Z'), iso=t=>new Date(t).toISOString(), id='22222222-2222-4222-8222-222222222222';
 const expiry='2026-12-18', scan_id='test-review';
@@ -48,6 +48,15 @@ test('entry clocks, signed Greeks, size and existing quote checks are required',
  assert.ok(check([{...o,quote:{...q,bid_price:1.3}}]).reasons.includes('WIDE_SPREAD'));
  assert.equal(check([{...o,quote:{...q,delta:.67}}]).quote.delta_check,'OUTSIDE_PREFERRED_RANGE');
 });
+test('stock-bar countdown uses the existing cutoff and never extends the session',()=>{
+ assert.equal(stockBarDeadline(batch,x.bar_end),now+465_000);
+ const close=iso(now+1500);
+ const shortened={...batch,session_close_at:close};
+ assert.equal(stockBarDeadline(shortened,x.bar_end),now+1500);
+ assert.equal(scanIsFresh(shortened,now+1500),false);
+ assert.equal(stockBarDeadline(batch,null),null);
+ assert.equal(stockBarDeadline(batch,iso(now+1)),null);
+});
 test('closed, cold, stale or non-isolated scans stay unverified',()=>{
  assert.equal(scanIsFresh({...batch,environment:'production'},now),false);
  assert.equal(check([o],{...batch,market_session:'CLOSED'}).status,'SCAN_NOT_CURRENT');
@@ -77,6 +86,10 @@ test('the panel fetches only on press, loads evidence locally and expires withou
  assert.equal(get('result').textContent,'Fresh imported quote matched');
  date+=60_000;ticks[0]();assert.equal(get('book').textContent,'');
  assert.equal(get('result').textContent,'Quote not verified');assert.equal(calls.length,1);
+ date=now+366_000;ticks[0]();assert.match(get('stock-clock').textContent,/1:39 remaining/);
+ date=now+465_000;ticks[0]();assert.equal(get('download').disabled,false);
+ date++;ticks[0]();assert.equal(get('download').disabled,true);assert.equal(get('quotes').disabled,true);
+ assert.match(get('stock-clock').textContent,/next completed 5-minute bar/);assert.equal(calls.length,1);
 });
 
 import {projectCandidates} from '../private-candidates.js';

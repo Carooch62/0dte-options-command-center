@@ -1,5 +1,5 @@
 import {isolatedPacketLoader} from './private-candidates.js';
-import {scanIsFresh,quoteSubjects,exactQuoteRequestFile,acceptOnDemandQuotePack,reviewOnDemandQuote} from './on-demand-option-quote.js';
+import {scanIsFresh,stockBarDeadline,quoteSubjects,exactQuoteRequestFile,acceptOnDemandQuotePack,reviewOnDemandQuote} from './on-demand-option-quote.js';
 
 const labels={
  SCAN_NOT_CURRENT:'Load a fresh test scan',NO_EXACT_SELECTION:'Select the exact contract',BAR_NOT_CURRENT:'The stock bar is no longer current',
@@ -30,8 +30,17 @@ export function mountOnDemandQuotePanel(doc,env){
  },env.now);
  const txt=(id,s)=>{const target=el(id);if(target.textContent!==s)target.textContent=s;};
  function render(){
-  const res=reviewOnDemandQuote(batch,select.value,evidence,env.now());
-  const fresh=scanIsFresh(batch,env.now());
+  const now=env.now();
+  const res=reviewOnDemandQuote(batch,select.value,evidence,now);
+  const fresh=scanIsFresh(batch,now);
+  const subject=fresh&&select.value?quoteSubjects(batch).find(x=>x.selector===select.value):null;
+  const deadline=subject?stockBarDeadline(batch,subject.bar_end):null;
+  const seconds=deadline===null?null:Math.max(0,Math.ceil((deadline-now)/1000));
+  const expired=batch&&(!fresh||res.status==='BAR_NOT_CURRENT');
+  txt('stock-clock',busy||!batch?'':expired?
+   'Stock data is no longer current. Wait for the next completed 5-minute bar, then load a fresh scan.':
+   seconds===null?(select.disabled?'':'Select a contract to see its stock-bar time remaining.'):
+   `Stock bar: ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} remaining. Fetch the exact quote last; its provider timestamp has a separate 60-second limit.`);
   const stops=fresh&&!busy?batch.trigger_stops:null;
   const stopKey=stops||(!batch||busy?'empty':fresh?'older':'expired');
   if(stopsState!==stopKey){
@@ -50,7 +59,7 @@ export function mountOnDemandQuotePanel(doc,env){
     stopKey==='older'?'This scan did not include stop reasons. Load a newer test scan.':
     stopKey==='expired'?'This scan is no longer current. Load a fresh test scan.':'Load a test scan to see its trigger checks.');
   }
-  input.disabled=busy||!fresh||!select.value;
+  input.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
   download.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
   txt('result',labels[res.status]);
   el('details').hidden=!res.quote&&!res.reasons;
@@ -70,7 +79,7 @@ export function mountOnDemandQuotePanel(doc,env){
    select.disabled=!opts.length;
    txt('scan-status',`Scan ${batch.scan_id} · ${opts.length} available in the bounded test batch.`);
   }catch{
-   batch=null;select.replaceChildren();select.disabled=true;txt('scan-status','No current matching isolated scan is available. Try again during market hours.');
+   batch=null;select.replaceChildren();select.disabled=true;txt('scan-status','No current matching isolated scan is available. During market hours, try again after the next completed 5-minute bar.');
   }finally{busy=false;btn.disabled=false;render();}
  };
  select.onchange=()=>{importVersion++;evidence=null;input.value='';txt('import-status','');render();};
