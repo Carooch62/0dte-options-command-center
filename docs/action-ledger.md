@@ -114,6 +114,46 @@ Follow-up release: [PR150](https://github.com/Carooch62/0dte-options-command-cen
   succeeded December 15 at 16:04:27 ET. It is distinct from GitHub Worker
   deploys, the legacy Cloudflare preview check, closing bars, and broker verification.
 
+## December 16 closing-review follow-up
+
+- **A06 — closing evidence.** December 15 late recovery was verified on
+  December 16: [production](https://github.com/Carooch62/0dte-options-command-center/blob/26d89357f8ebe9049895e958bc73c2b0061413cd/data/closing-evidence/2026-12-15.json)
+  202/202 final bars at 03:06:17 ET and
+  [isolated test](https://github.com/Carooch62/0dte-options-command-center/blob/5837d4167ced0dcc3c8e0348b41b64b046c296f6/data/closing-evidence/2026-12-15.json)
+  201/201 at 03:05:03 ET. Every row ended exactly at the 16:00 ET close.
+  Neither capture proves that the bars were available intraday or that regular
+  on-time capture worked. The December 16 file was not visible on main or the
+  isolated test branch at the follow-up check, even though the
+  [isolated capture job](https://github.com/Carooch62/0dte-options-command-center/actions/runs/49906835447)
+  concluded successfully. Treat publication and completeness as unverified.
+  Leave the existing recovery workflow alone.
+- **A01/A05 — staging.** The supported staging health packet was unchanged
+  (December 3, generated 13:39:23 ET, updated 13:40:23 ET, DEGRADED).
+  The [December 16 staging run](https://github.com/Carooch62/0dte-options-command-center/actions/runs/49911627299)
+  skipped the frozen OPEN evidence and publishing steps. It supplies no new
+  OPEN sample.
+- **U01/U04 — suggestion evidence.** The
+  [15:57 ET production scan](https://github.com/Carooch62/0dte-options-command-center/actions/runs/49902944356)
+  had six qualified stock setups and nine successful public option chains
+  out of 76 attempts, with an empty published candidate batch for that
+  snapshot. That does not establish zero suggestions or a full-session miss
+  count. Preserve scan-generation, source-bar, publication and display clocks
+  separately; a scan generated earlier but published later is not evidence
+  available at decision time. Keep the prospective exact displayed-contract,
+  rank/build, input range, timestamped ask and catalyst provenance capture
+  as the next test-only task; validate missing fields and late publication
+  with synthetic fixtures. Private 5/10/15 marks stay separate from public
+  5/15/30 outcomes. No ranking change is proposed.
+- **A18/U01 — related reliability work.**
+  [PR214](https://github.com/Carooch62/0dte-options-command-center/pull/214)
+  and [PR215](https://github.com/Carooch62/0dte-options-command-center/pull/215)
+  merged isolated freshness guidance and delayed scan-packet recovery.
+  Neither establishes a production display receipt, owner-authorized live
+  quote capture, or actual token renewal. The
+  [Pages deployment](https://github.com/Carooch62/0dte-options-command-center/actions/runs/49903294685)
+  succeeded at 16:03:54 ET and is separate from these test changes and from
+  broker or research acceptance.
+
 ## November 20 dashboard/scanner quality follow-up — review pending
 
 The checked public snapshot `816d0728-5008-4080-aee3-2e7423cfc768` received
