@@ -29,8 +29,9 @@ def validate(stage):
     shadow=json.loads((stage/'data/later-expiry-shadow.json').read_text())
     if shadow.get('mode')!='SHADOW_RESEARCH_ONLY' or any(shadow.get(key)!='NONE' for key in ('ranking_effect','eligibility_effect','scoring_effect','alert_effect')):
         raise ValueError('Later-expiry research is not isolated')
-    return {'status':'DEGRADED' if raw.get('core_missing') or received<configured*.9 or any(raw['coverage']['chain_status_counts'].get(status) for status in ('SOURCE_FAILURE','EMPTY_UNVERIFIED')) else 'SUCCESS',
-            'coverage':raw['coverage'],'core_missing':raw.get('core_missing',[]),'scan_id':raw['scan_id']}
+    deadline=raw.get('option_expansion',{}).get('chain_deadline')
+    return {'status':'DEGRADED' if (deadline and deadline['expired']) or raw.get('core_missing') or received<configured*.9 or any(raw['coverage']['chain_status_counts'].get(status) for status in ('SOURCE_FAILURE','EMPTY_UNVERIFIED')) else 'SUCCESS',
+            **({'option_chain_deadline':deadline} if deadline else {}),'coverage':raw['coverage'],'core_missing':raw.get('core_missing',[]),'scan_id':raw['scan_id']}
 
 def run():
     started = time.perf_counter()

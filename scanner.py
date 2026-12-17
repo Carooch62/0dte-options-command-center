@@ -495,6 +495,11 @@ def coverage(data):
                       'chains_attempted':len(attempted),'chain_status_counts':counts,
                       'chains_with_contracts':sum(bool(x.get('zero_dte')) for x in attempted),
                       'chains_not_attempted':len(rows)-len(attempted)}
+    deadline=data.get('option_expansion',{}).get('chain_deadline')
+    if deadline:
+        data['coverage'].update(option_chain_deadline_expired=deadline['expired'],
+                                chains_interrupted=deadline['interrupted'],
+                                chains_deadline_not_started=deadline['not_started'])
     return data
 
 def scan_options(rows):
