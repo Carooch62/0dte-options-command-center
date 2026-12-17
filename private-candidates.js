@@ -115,20 +115,30 @@ export function isolatedPacketLoader(read, currentTime=Date.now){
  return async function load(previous){
   const prior=key(previous);
   if(prior&&(!latest||prior.at>latest.at))latest=prior;
+  let reason='unavailable';
   for(let attempt=0;attempt<2;attempt++){
    try{
     const packet=await read('/data/isolated-quote-packet.json');
     if(packet?.format!=='isolated-quote-packet-v1'||!validIsolatedRevision(packet.revision))continue;
     const h=packet.health,b=validateBatch(packet.batch),a=key(h),k=key(b);
-    if(!a||!k||b.environment!=='isolated_test'||a.id!==k.id||a.at!==k.at||
-      latest&&(a.at<latest.at||a.at===latest.at&&a.id!==latest.id))continue;
+    if(!a||!k||b.environment!=='isolated_test')continue;
+    if(a.id!==k.id||a.at!==k.at||latest&&a.at===latest.at&&a.id!==latest.id){reason='mismatch';continue;}
+    if(latest&&a.at<latest.at){reason='stale';continue;}
     const open=Date.parse(h.session_open_at),close=Date.parse(h.session_close_at);
     if(!Number.isFinite(open)||!Number.isFinite(close)||!(open<=a.at&&a.at<close))continue;
     latest=a;
     return {...b,scan_revision:packet.revision,session_open_at:h.session_open_at,session_close_at:h.session_close_at};
-   }catch{/* Never fall back to two independently fetched branches. */}
+   }catch(error){
+    if(error?.code==='ISOLATED_SCAN_STALE')reason='stale';
+    // Never fall back to two independently fetched branches.
+   }
   }
-  throw Error('Test scan and quote batch do not match the latest published scan. Retry shortly; the loaded batch and observations were not replaced.');
+  const message={
+   stale:'No fresh test scan is available for quote review. Load the next completed test scan.',
+   mismatch:'Test scan and quote batch do not match the latest published scan. Retry shortly.',
+   unavailable:'Could not load the test scan and quote batch. Retry shortly.',
+  }[reason];
+  throw Error(message+' The loaded batch and observations were not replaced.');
  };
 }
 export async function readSnapshot(response,limit=65536,validate=validateBatch){
