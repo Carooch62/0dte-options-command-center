@@ -82,3 +82,38 @@ class BoundedChains(unittest.TestCase):
         candidates=[{'ticker':'ONE','setup_qualified':True,'chain_attempted':False}]
         self.assertEqual(rotation_candidates(candidates,'test-1'),candidates)
         self.assertEqual(rotation_candidates(candidates,'test-1',deadline_expired=True),[])
+
+    def test_isolated_workflow_uses_deadline_and_does_not_retry_unstarted_core(self):
+        import json
+        import os
+        import tempfile
+        from unittest.mock import patch
+        import scanner
+        import option_expander
+        import core_0dte
+
+        def bounded(cohort, _enrich, _command):
+            for row in cohort:
+                row['chain_stop_reason']='OPTION_DEADLINE_NOT_STARTED'
+            return dict(expired=True,limit_seconds=90,selected=len(cohort),completed=0,
+                        interrupted=0,not_started=len(cohort))
+
+        original=Path.cwd()
+        with tempfile.TemporaryDirectory() as folder:
+            try:
+                os.chdir(folder)
+                Path('data').mkdir()
+                path=Path('data/market.json')
+                path.write_text(json.dumps({'candidates':rows(['SPY','EXTRA']),'universe_size':2}))
+                with patch.dict(os.environ,{'ISOLATED_TEST':'true'}), patch.object(option_expander,'collect',side_effect=bounded) as collector, patch.object(scanner,'scan_options') as legacy:
+                    option_expander.main()
+                    core_0dte.main()
+                collector.assert_called_once()
+                legacy.assert_called_once_with([])
+                result=json.loads(path.read_text())
+                self.assertEqual(result['coverage']['chains_attempted'],0)
+                self.assertEqual(result['coverage']['chains_deadline_not_started'],2)
+                self.assertTrue(result['coverage']['option_chain_deadline_expired'])
+                self.assertIn('SPY',result['core_missing'])
+            finally:
+                os.chdir(original)

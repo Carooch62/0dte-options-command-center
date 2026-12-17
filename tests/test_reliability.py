@@ -107,7 +107,7 @@ class ReliabilityTests(unittest.TestCase):
                 def scan(xs):
                     attempted.extend(x['ticker'] for x in xs)
                     for x in xs:x.update(chain_attempted=True,chain_status='NO_EXPIRATION_TODAY')
-                with patch.object(scanner,'scan_options',side_effect=scan):option_expander.main()
+                with patch.dict(__import__('os').environ,{'ISOLATED_TEST':'false'}), patch.object(scanner,'scan_options',side_effect=scan):option_expander.main()
                 result=json.loads(Path('data/market.json').read_text())
                 self.assertEqual(len(result['candidates']),100);self.assertEqual(len(set(attempted)),70)
                 self.assertEqual(result['coverage']['chains_attempted'],70)
