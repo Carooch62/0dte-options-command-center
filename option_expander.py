@@ -63,5 +63,10 @@ def main():
     scanner.coverage(data);path.write_text(json.dumps(data,separators=(',',':'),allow_nan=False))
 
 if __name__=='__main__':
-    if len(sys.argv)==3 and sys.argv[1]=='--chain-worker': worker(Path(sys.argv[2]),scanner.options)
+    if len(sys.argv)==3 and sys.argv[1]=='--chain-worker':
+        if os.getenv('ISOLATED_TEST')=='true':
+            # Give a new ticker a worker instead of repeating a timed-out
+            # request. Keep the same per-request and whole-batch deadlines.
+            os.environ['ISOLATED_NASDAQ_STOP_AFTER_TIMEOUT']='true'
+        worker(Path(sys.argv[2]),scanner.options)
     else: main()
