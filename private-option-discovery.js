@@ -10,7 +10,7 @@ export function discoveryStock(snapshot,ticker,now=Date.now()){
  if(!stock||!['UP','DOWN'].includes(stock.direction)||!['WATCH','SECOND-WAVE','TRIGGERED','CONFIRMED'].includes(stock.execution_state)||stock.setup_qualified!==true||!Number.isFinite(Date.parse(stock.bar_end))||Date.parse(stock.bar_end)>now||now-Date.parse(stock.bar_end)>8*60000||numeric(stock.price)<=0)return null;
  return stock;
 }
-export async function discoverOptionWatch(stock,call,now=Date.now(),maxPages=12,requestedRange=DEFAULT_ASK_RANGE){
+export async function discoverOptionWatch(stock,call,now=Date.now(),maxPages=12,requestedRange=DEFAULT_ASK_RANGE,receiptClock=()=>now){
  const askRange=normalizeAskRange(requestedRange);
  if(!askRange)return {status:'INVALID_ASK_RANGE',checked:0};
  const side=stock.direction==='UP'?'call':'put',today=dayET(now),deadline=new Date(now+7*86400000).toLocaleDateString('en-CA',{timeZone:'America/New_York'});
@@ -50,17 +50,21 @@ export async function discoverOptionWatch(stock,call,now=Date.now(),maxPages=12,
  if(unique.length>20)return {status:'COVERAGE_UNVERIFIED',reason:'Near-ATM quote coverage exceeds the bounded 20-contract review',expiry,checked:0,near_atm:unique.length};
  const cohort=unique;
  const response=await call('get_option_quotes',{instrument_ids:cohort.map(x=>x.id)});
+ const receivedAt=receiptClock();
+ if(!Number.isFinite(receivedAt)||receivedAt<now)return {status:'QUOTE_UNVERIFIED',expiry,checked:cohort.length};
  const rows=response?.results;
  if(!Array.isArray(rows)||!rows.length||rows.length>20)return {status:'QUOTE_UNVERIFIED',expiry,checked:cohort.length};
  const byId=new Map(cohort.map(x=>[x.id,x])),seen=new Set(),passed=[];
  for(const item of rows){
   const q=item?.quote,id=q?.instrument_id;if(!byId.has(id)||seen.has(id))return {status:'QUOTE_UNVERIFIED',expiry,checked:cohort.length};seen.add(id);
   const instrument=byId.get(id),bid=numeric(q.bid_price),ask=numeric(q.ask_price),delta=numeric(q.delta),theta=numeric(q.theta),volume=numeric(q.volume),stamp=Date.parse(q.updated_at);
+  const bidSize=numeric(q.bid_size),askSize=numeric(q.ask_size);
+  if(!Number.isInteger(bidSize)||bidSize<=0||!Number.isInteger(askSize)||askSize<=0)continue;
   const spread=ask!==null&&bid!==null?ask-bid:Infinity,relative=spread/((ask+bid)/2);
-  if(!(bid>0&&ask>=bid&&askInRange(ask,askRange)&&spread<=.05+1e-9&&relative<=.20+1e-9&&volume>=20&&Number.isFinite(stamp)&&stamp<=now&&now-stamp<=60000&&theta!==null&&theta<=0))continue;
+  if(!(bid>0&&ask>=bid&&askInRange(ask,askRange)&&spread<=.05+1e-9&&relative<=.20+1e-9&&volume>=20&&Number.isFinite(stamp)&&stamp<=receivedAt&&receivedAt-stamp<=60000&&Date.parse(instrument.sellout_datetime)>receivedAt&&theta!==null&&theta<=0))continue;
   const min=.30,max=.50;
   if(!(delta!==null&&(side==='call'?delta>=min&&delta<=max:delta<=-min&&delta>=-max)))continue;
-  passed.push({ticker:stock.ticker,side,expiry,strike:instrument.strike,contract_id:instrument.id,bid,ask,delta,theta,volume,spread,spread_pct:relative*100,quote_updated_at:q.updated_at,sellout_datetime:instrument.sellout_datetime});
+  passed.push({ticker:stock.ticker,side,expiry,strike:instrument.strike,contract_id:instrument.id,bid,ask,delta,theta,volume,spread,spread_pct:relative*100,quote_updated_at:q.updated_at,quote_received_at:new Date(receivedAt).toISOString(),sellout_datetime:instrument.sellout_datetime});
  }
  if(seen.size!==cohort.length)return {status:'QUOTE_UNVERIFIED',expiry,checked:cohort.length,quote_received:seen.size};
  passed.sort((a,b)=>Math.abs(Math.abs(a.delta)-.4)-Math.abs(Math.abs(b.delta)-.4)||a.spread_pct-b.spread_pct||b.volume-a.volume||a.ask-b.ask);

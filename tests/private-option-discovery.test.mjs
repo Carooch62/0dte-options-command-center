@@ -5,7 +5,7 @@ const now=Date.parse('2026-11-24T15:00:00Z'),ticker='ABC',chainId='11111111-1111
 const stock={ticker,price:100,direction:'UP',execution_state:'TRIGGERED',setup_qualified:true,bar_end:'2026-11-24T14:59:00Z'};
 const snapshot={market_session:'OPEN',generated_at:'2026-11-24T14:59:00Z',session_open_at:'2026-11-24T14:30:00Z',session_close_at:'2026-11-24T21:00:00Z',candidates:[stock]};
 const instrument={id,chain_id:chainId,chain_symbol:ticker,expiration_date:'2026-11-25',type:'call',strike_price:'101',trade_value_multiplier:'100',state:'active',tradability:'tradable',sellout_datetime:'2026-11-25T20:30:00Z'};
-const quote={instrument_id:id,bid_price:'.18',ask_price:'.20',delta:'.40',theta:'-.02',volume:100,updated_at:'2026-11-24T14:59:40Z'};
+const quote={instrument_id:id,bid_price:'.18',ask_price:'.20',bid_size:3,ask_size:2,delta:'.40',theta:'-.02',volume:100,updated_at:'2026-11-24T14:59:40Z'};
 const provider=async(name)=>name==='get_option_chains'?{chains:[{id:chainId,can_open_position:true,trade_value_multiplier:'100',expiration_dates:['2026-11-25']}]}:name==='get_option_instruments'?{instruments:[instrument]}:{results:[{quote}]};
 test('finds a verified next-day call when public same-day coverage is empty',async()=>{
  assert.equal(discoveryStock(snapshot,ticker,now),stock);
@@ -71,4 +71,22 @@ test('a dashboard range changes live ask selection before ranking, without weake
  const expanded=await select({ask_min:.10,ask_max:1});
  assert(expanded.some(x=>x>.30));assert(expanded.every(x=>[.10,.30,.65,1].includes(x)));
  assert.equal((await discoverOptionWatch(stock,()=>assert.fail('invalid range must not call broker'),now,12,{ask_min:1,ask_max:.1})).status,'INVALID_ASK_RANGE');
+});
+
+test('validates a quote updated during the request against actual receipt, never a later quote',async()=>{
+ const requestAt=now, receivedAt=now+2000;
+ for(const [stamp,expected] of [[now+1400,'VERIFIED_WATCH'],[now+2100,'NO_QUALIFYING_QUOTE'],[receivedAt-60001,'NO_QUALIFYING_QUOTE']]){
+  const call=async name=>name==='get_option_quotes'?{results:[{quote:{...quote,updated_at:new Date(stamp).toISOString()}}]}:provider(name);
+  const result=await discoverOptionWatch(stock,call,requestAt,12,undefined,()=>receivedAt);
+  assert.equal(result.status,expected);
+  if(result.best)assert.equal(result.best.quote_received_at,new Date(receivedAt).toISOString());
+ }
+});
+test('does not recommend a quote with missing or zero book depth',async()=>{
+ for(const depth of [{bid_size:0},{ask_size:undefined}]){
+  const call=async name=>name==='get_option_quotes'?{results:[{quote:{...quote,...depth}}]}:provider(name);
+  const result=await discoverOptionWatch(stock,call,now);
+  assert.equal(result.status,'NO_QUALIFYING_QUOTE');
+  assert.equal(result.best,null);
+ }
 });
