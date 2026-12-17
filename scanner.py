@@ -556,6 +556,11 @@ def coverage(data):
                       'chains_not_attempted':len(rows)-len(attempted),
                       'same_day_contract_observations':sum(len(x.get('options',[])) for x in attempted),
                       'same_day_verified_delta_observations':sum((o.get('delta_verified',o.get('greeks_verified')) is True and isinstance(o.get('delta'),(int,float)) and not isinstance(o.get('delta'),bool) and math.isfinite(o['delta']) and ((o.get('side')=='call' and 0<o['delta']<=1) or (o.get('side')=='put' and -1<=o['delta']<0))) for x in attempted for o in x.get('options',[]))}
+    deadline=data.get('option_expansion',{}).get('chain_deadline')
+    if deadline:
+        data['coverage'].update(option_chain_deadline_expired=deadline['expired'],
+                                chains_interrupted=deadline['interrupted'],
+                                chains_deadline_not_started=deadline['not_started'])
     return data
 
 def scan_options(rows):
