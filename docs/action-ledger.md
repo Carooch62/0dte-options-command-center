@@ -154,6 +154,48 @@ Follow-up release: [PR150](https://github.com/Carooch62/0dte-options-command-cen
   succeeded at 16:03:54 ET and is separate from these test changes and from
   broker or research acceptance.
 
+## December 17 closing-review follow-up
+
+- **A06 — verified production close capture.** The
+  [December 17 production archive](https://github.com/Carooch62/0dte-options-command-center/blob/a85e0abf3a0fa6f1457751d3fb86bda33a49d76f/data/closing-evidence/2026-12-17.json)
+  has 199/199 unique final stock bars, all ending at the 16:00 ET close.
+  The source cohort was generated at 15:57:22 ET; actual on-time collection
+  was at 16:21:59 ET in [run 50160598359](https://github.com/Carooch62/0dte-options-command-center/actions/runs/50160598359).
+  The [isolated capture run](https://github.com/Carooch62/0dte-options-command-center/actions/runs/50159499955)
+  was green, but its dated artifact was absent at verification; isolated
+  completeness and early-close acceptance remain unverified. Final underlying
+  bars are not option returns or pre-entry evidence. No manual retry is needed.
+- **A01/A05 — staging health.** The supported branch published a
+  [failure receipt](https://github.com/Carooch62/0dte-options-command-center/blob/c86876c7171804d509bba1d2738b68987f35b408/data/scan-health.json)
+  at 13:27:29 ET (option expansion timed out); the
+  [run](https://github.com/Carooch62/0dte-options-command-center/actions/runs/50124986549)
+  skipped frozen collection. The preceding verified OPEN packet was
+  [December 3, generated at 13:39:23 ET](https://github.com/Carooch62/0dte-options-command-center/blob/ae792e0fd56d9a470ee423aa3a20e76ba85bedb2/data/scan-health.json),
+  marked DEGRADED. Neither the failure receipt nor an off-hours skip is a new
+  prospective OPEN sample.
+- **A18/U04 — report chain outage separately from no matches.** The
+  [final production scan](https://github.com/Carooch62/0dte-options-command-center/actions/runs/50155796043)
+  published six qualifying stock setups with no verified option chains
+  (16 attempted, 16 source failures; deadline reached). The merged
+  [production timeout guard](https://github.com/Carooch62/0dte-options-command-center/pull/219)
+  preserved publication, not provider recovery. Reuse the display-only
+  [PR221](https://github.com/Carooch62/0dte-options-command-center/pull/221):
+  [scanner/dashboard CI](https://github.com/Carooch62/0dte-options-command-center/actions/runs/50094057970)
+  and [Contract Watch QA](https://github.com/Carooch62/0dte-options-command-center/actions/runs/50094057979)
+  passed at its checked head; release and live confirmation are separate.
+- **U01/U04 — evidence capture stays gated.** [PR223](https://github.com/Carooch62/0dte-options-command-center/pull/223)
+  merged to isolated test and exercises manual quote review without a public
+  contract row. It is not a production suggestion or a verified live acceptance
+  run. Verify fresh chains on a real OPEN packet, then test prospective recording
+  of displayed identity/rank, build, publication clock and timestamped entry ask.
+  Owner-authorized exact quote capture and actual token renewal remain separate;
+  retain private 5/10/15 observations separately from public 5/15/30 outcomes.
+  No ranking or eligibility changes.
+- **Website publication.** The latest checked
+  [Pages deploy](https://github.com/Carooch62/0dte-options-command-center/actions/runs/50160691382)
+  succeeded at 16:28:17 ET; this does not establish quote recovery or a Worker
+  deployment result.
+
 ## November 20 dashboard/scanner quality follow-up — review pending
 
 The checked public snapshot `816d0728-5008-4080-aee3-2e7423cfc768` received
