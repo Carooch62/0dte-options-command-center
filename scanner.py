@@ -75,7 +75,7 @@ def record_error(ticker, stage, error):
 def market_session(now=None):
     return session_info(now)['session']
 
-def request_json(url, *, timeout=8, **kwargs):
+def request_json(url, *, timeout=8, stop_after_timeout=False, **kwargs):
     if not hasattr(HTTP_CLIENT, 'session'):
         HTTP_CLIENT.session = requests.Session()
     session = HTTP_CLIENT.session
@@ -88,7 +88,7 @@ def request_json(url, *, timeout=8, **kwargs):
             return r.json()
         except (requests.RequestException, ValueError) as exc:
             code = getattr(getattr(exc, 'response', None), 'status_code', None)
-            if attempt == 2 or (code is not None and code != 429 and code < 500):
+            if (stop_after_timeout and isinstance(exc, requests.exceptions.Timeout)) or attempt == 2 or (code is not None and code != 429 and code < 500):
                 raise
             time.sleep(min(2, .3 * 2 ** attempt + random.uniform(0, .2)))
 
@@ -391,9 +391,12 @@ def parse_nasdaq_rows(rows, today, max_days=0):
 def nasdaq_options(t):
     today = datetime.now(ET).date()
     assetclass = 'etf' if t in NASDAQ_ETF_TICKERS else 'stocks'
+    stop_after_timeout=os.getenv('ISOLATED_NASDAQ_STOP_AFTER_TIMEOUT')=='true'
     meta = {'assetclass': assetclass}
+    if stop_after_timeout: meta['timeout_retry_policy']='NO_RETRY_AFTER_TIMEOUT'
     try:
         data = request_json(f'https://api.nasdaq.com/api/quote/{t}/option-chain',
+                            stop_after_timeout=stop_after_timeout,
                             params={'assetclass':assetclass,'limit':'1000'},
                             headers={**HEADERS,'Referer':'https://www.nasdaq.com/'})
     except Exception as exc:
