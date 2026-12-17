@@ -1,3 +1,4 @@
+import {reviewManualFallback} from './manual-quote-fallback.js';
 import {isolatedPacketLoader} from './private-candidates.js';
 import {scanIsFresh,stockBarDeadline,quoteSubjects,exactQuoteRequestFile,acceptOnDemandQuotePack,reviewOnDemandQuote} from './on-demand-option-quote.js';
 
@@ -23,6 +24,8 @@ export function mountOnDemandQuotePanel(doc,env){
  const select=el('contract'), input=el('quotes'), btn=el('load'), download=el('download');
  el('availability').hidden=true;el('module').hidden=false;
  let batch=null,evidence=null,busy=false,importVersion=0,stopsState;
+ const manual=el('manual-fallback-file');
+ let manualToken=0;
  const load=isolatedPacketLoader(async path=>{
   const reply=await env.fetch(path,{cache:'no-store',signal:AbortSignal.timeout(12000)});
   if(!reply.ok)throw Error('No current isolated regular-session scan is available.');
@@ -61,6 +64,7 @@ export function mountOnDemandQuotePanel(doc,env){
   }
   input.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
   download.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
+  if(manual)manual.disabled=busy||!fresh||!stops?.rows?.some(x=>x.passed===true&&x.screened===0&&x.published===0);
   txt('result',labels[res.status]);
   el('details').hidden=!res.quote&&!res.reasons;
   txt('clocks',res.quote?`Provider time ${res.quote.observed_at}; receipt ${res.quote.received_at}. Delta group: ${res.quote.delta_check}. A separate Greek timestamp is not supplied.`:
@@ -100,6 +104,30 @@ export function mountOnDemandQuotePanel(doc,env){
    txt('import-status','Could not read a quote-only file. Export a new one from the signed-in Quotes page.');
   }finally{if(version===importVersion)render();}
  };
+ if(manual){
+  const reset=()=>{manualToken++;manual.value='';txt('manual-fallback-result','Select a fresh test scan and import a private quote-only file.');};
+  const launch=btn.onclick;btn.onclick=async()=>{reset();await launch();};
+  for(const id of ['manual-symbol','manual-expiry','manual-min','manual-max'])el(id).onchange=reset;
+  manual.onchange=async()=>{
+   const selection=manual.files?.[0],version=++manualToken,current=batch;
+   if(!selection)return;
+   try{
+    if(selection.size>1000000)throw Error();
+    const file=JSON.parse(await selection.text());
+    // Only the public, isolated stock snapshot is fetched. The file never leaves this tab.
+    const reply=await env.fetch('https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/test/post-20261119/data/market-dashboard-today.json',{cache:'no-store',signal:AbortSignal.timeout(10000)});
+    if(!reply.ok)throw Error();
+    const stock=await reply.json();
+    if(version!==manualToken||current!==batch)return;
+    const r=reviewManualFallback(current,stock,file,el('manual-symbol').value.trim().toUpperCase(),el('manual-expiry').value,
+      {ask_min:Number(el('manual-min').value),ask_max:Number(el('manual-max').value)},env.now());
+    const labels={SCAN_NOT_CURRENT:'Could not match fresh test stock data to this scan. Load a new test scan.',STOCK_NOT_READY:'No fresh qualifying trigger with an unavailable option source for that ticker.',MISMATCH:'The quote file does not match this scan, ticker or direction.',INVALID_FILE:'Use a quote-only file with 1–20 contracts and no account details.',INVALID_RANGE:'Enter a valid ask range.'};
+    txt('manual-fallback-result',r.status==='REVIEWED'?
+      `${r.checked} of ${r.imported} imported quotes passed the exact quote checks; ${r.priceMatches} matched the ask range at review. This file is a sample, not a full chain or scanner suggestion.`:
+      labels[r.status]);
+   }catch{if(version===manualToken)txt('manual-fallback-result','Could not check this file against the latest isolated scan.');}
+  };
+ }
  // Only reevaluate local freshness; never fetch or poll in the background.
  env.setInterval(render,1000);
  render();
