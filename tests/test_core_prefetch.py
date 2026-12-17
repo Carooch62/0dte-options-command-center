@@ -24,7 +24,7 @@ class CorePrefetchTests(unittest.TestCase):
             original=Path.cwd()
             try:
                 os.chdir(root)
-                with patch.object(scanner,'scan_options',side_effect=fetch):
+                with patch.dict(os.environ,{'ISOLATED_TEST':'false'}), patch.object(scanner,'scan_options',side_effect=fetch):
                     option_expander.main()
                     first=json.loads((root/'data/market.json').read_text())
                     core_0dte.main()
