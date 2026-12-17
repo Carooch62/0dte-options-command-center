@@ -76,3 +76,9 @@ class BoundedChains(unittest.TestCase):
             files['market.json']['option_expansion']['chain_deadline']['expired']=False
             (data/'market.json').write_text(json.dumps(files['market.json']))
             self.assertEqual(validate(stage)['status'],'SUCCESS')
+
+    def test_optional_shadow_cannot_restart_provider_queue_after_deadline(self):
+        from later_expiry_shadow import rotation_candidates
+        candidates=[{'ticker':'ONE','setup_qualified':True,'chain_attempted':False}]
+        self.assertEqual(rotation_candidates(candidates,'test-1'),candidates)
+        self.assertEqual(rotation_candidates(candidates,'test-1',deadline_expired=True),[])

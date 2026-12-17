@@ -11,8 +11,10 @@ DEFAULT_BUDGET = 12
 MAX_BUDGET = 20
 
 
-def rotation_candidates(rows, scan_id, budget=DEFAULT_BUDGET):
+def rotation_candidates(rows, scan_id, budget=DEFAULT_BUDGET, *, deadline_expired=False):
     """Choose qualified rows whose production chain was not attempted, deterministically."""
+    if deadline_expired:
+        return []
     eligible = [copy.deepcopy(row) for row in rows
                 if row.get("setup_qualified") is True and row.get("chain_attempted") is False]
     eligible.sort(key=lambda row: str(row.get("ticker", "")))
@@ -53,11 +55,15 @@ def main():
 
     dashboard = json.loads(Path("data/market-dashboard.json").read_text())
     budget = os.getenv("LATER_EXPIRY_SHADOW_BUDGET", str(DEFAULT_BUDGET))
-    selected = rotation_candidates(dashboard.get("candidates", []), dashboard.get("scan_id"), budget)
+    deadline_expired=dashboard.get("coverage",{}).get("option_chain_deadline_expired") is True
+    selected = rotation_candidates(dashboard.get("candidates", []), dashboard.get("scan_id"), budget,
+                                   deadline_expired=deadline_expired)
     if selected:
         scan_options(selected)
         selected = normalize({"market_session": dashboard.get("market_session"), "candidates": selected})["candidates"]
     artifact = build_artifact(dashboard, selected)
+    if deadline_expired:
+        artifact["collection_status"]="SKIPPED_OPTION_DEADLINE"
     OUTPUT.write_text(json.dumps(artifact, separators=(",", ":"), allow_nan=False))
     print(json.dumps({"shadow_candidates": len(selected), "mode": artifact["mode"]}))
 
