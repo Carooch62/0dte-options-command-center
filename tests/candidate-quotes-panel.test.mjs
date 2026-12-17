@@ -23,6 +23,7 @@ async function harness(responses=[],storage=new Map(),prime=true,consent=()=>tru
   calls.push(args);
   if(args[0]!=='/data/isolated-quote-packet.json')return responses.shift();
   const first=responses.shift(),second=responses.shift();
+  if(first&&!first.ok)return first;
   if(!first?.ok||!second?.ok)return Response.json({}, {status:503});
   const health=await first.json(),batch=await second.json(), stamp=Date.parse(health.generated_at);
   return Response.json({format:'isolated-quote-packet-v1',revision,health:{
@@ -55,6 +56,31 @@ test('isolated panel retries a mixed feed without accepting a rollback',async()=
  assert.match(h.get('status').textContent,/were not replaced/);
  assert.equal(h.storage.get(SESSION_KEY),retained);
  assert.equal(h.calls.length,5);
+});
+test('isolated panel distinguishes an expired batch from mismatch or an unknown service error',async()=>{
+ const now='2026-12-16T18:16:13Z', batch=emptyTestBatch('test-current',now);
+ const stale=()=>Response.json({ok:false,code:'STALE'},{status:503});
+ const generic=()=>Response.json({ok:false,code:'FETCH_FAILED'},{status:503});
+ const h=await harness([stale(),undefined,stale(),undefined,
+  Response.json(testHealth(batch)),Response.json(batch),
+  stale(),undefined,stale(),undefined,generic(),undefined,generic(),undefined,
+ ],new Map(),false,()=>true,true);
+ const expectStale=async()=>{
+  await h.get('load-test-batch').onclick();
+  assert.match(h.get('status').textContent,/No fresh test scan.*next completed test scan/);
+  assert.doesNotMatch(h.get('status').textContent,/do not match/);
+  assert.equal(h.get('export-test-suggestion').disabled,true);
+ };
+ await expectStale();
+ assert.match(h.get('batch-identity').textContent,/No batch loaded/);
+ await h.get('load-test-batch').onclick();
+ assert.match(h.get('batch-identity').textContent,/test-current/);
+ const retained=h.storage.get(SESSION_KEY);
+ await expectStale();
+ assert.equal(h.storage.get(SESSION_KEY),retained);
+ await h.get('load-test-batch').onclick();
+ assert.match(h.get('status').textContent,/Could not load the test scan and quote batch/);
+ assert.equal(h.storage.get(SESSION_KEY),retained);
 });
 test('isolated loader rejects conflicting scan clocks and non-isolated batch',async()=>{
  const batch=emptyTestBatch('test-new','2026-12-03T16:00:00Z');

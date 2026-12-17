@@ -5,11 +5,11 @@ import {makeSuggestionHandoff,displayedSuggestionWindows} from './isolated-sugge
 import {quoteOnlyResearchPack} from './quote-review-bridge.js';
 import {candidateQuotes} from './candidate-quotes.js?v=20261209-uncapped-qa';
 import {validateRobinhoodPack} from './robinhood-review.js';
-import {isolatedPacketLoader} from './private-candidates.js?v=20261209-uncapped-qa';
+import {isolatedPacketLoader} from './private-candidates.js?v=20261217-test-batch-status';
 import {quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming,captureWindows,captureAction} from './quote-evidence.js?v=20261209-uncapped-qa';
 import {SESSION_KEY,sessionPayload,restoreSession} from './quote-session.js?v=20261209-uncapped-qa';
 import {quoteRequestTiming} from './quote-timing.js';
-import {requestJSON,safeRequestAttempts} from './private-request.js?v=20261120-private-recovery';
+import {requestJSON,safeRequestAttempts} from './private-request.js?v=20261217-test-batch-status';
 const $=id=>document.getElementById(id);
 const previewMode=typeof location!=='undefined'&&location.hostname==='0dte-options-command-center-test.h69htk56cq.workers.dev';
 function previewControls(){
