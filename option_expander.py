@@ -2,6 +2,8 @@
 import json
 import os
 import time
+import sys
+from bounded_chains import collect, worker
 from datetime import datetime, timezone
 from pathlib import Path
 import scanner
@@ -44,8 +46,22 @@ def main():
     # Core ETFs were previously fetched in the next subprocess. Queue them first
     # in this same bounded pool, keeping the exact expansion cohort and budget.
     core_extra=[x for x in rows if x['ticker'] in scanner.CORE_TICKERS and not x.get('chain_attempted') and x['ticker'] not in selected]
-    scanner.scan_options(core_extra+extra)
-    data['option_expansion']={'additional_attempted':len(extra),'core_prefetch_attempted':len(core_extra),'trigger_attempted':sum(x['ticker'] in triggered for x in core_extra+extra),'priority_attempted':pinned,'rotating_revisits':rotation,'target':MAX_OPTIONS}
+    cohort=core_extra+extra
+    isolated=os.getenv('ISOLATED_TEST')=='true'
+    deadline=None
+    if isolated and cohort:
+        deadline=collect(cohort, scanner.enrich_options, [sys.executable,str(Path(__file__).resolve()),'--chain-worker'])
+    else:
+        scanner.scan_options(cohort)
+    data['option_expansion']={'additional_attempted':sum(bool(x.get('chain_attempted')) for x in extra),'core_prefetch_attempted':sum(bool(x.get('chain_attempted')) for x in core_extra),'trigger_attempted':sum(x['ticker'] in triggered and bool(x.get('chain_attempted')) for x in cohort),'priority_attempted':pinned,'rotating_revisits':rotation,'target':MAX_OPTIONS}
+    if deadline is not None:
+        crossed_count=sum(x['ticker'] in triggered for x in extra)
+        data['option_expansion'].update(
+            priority_attempted=sum(bool(x.get('chain_attempted')) for x in extra[crossed_count:crossed_count+pinned]),
+            rotating_revisits=sum(bool(x.get('chain_attempted')) for x in extra[len(extra)-rotation:]),
+            chain_deadline=deadline)
     scanner.coverage(data);path.write_text(json.dumps(data,separators=(',',':'),allow_nan=False))
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    if len(sys.argv)==3 and sys.argv[1]=='--chain-worker': worker(Path(sys.argv[2]),scanner.options)
+    else: main()

@@ -32,8 +32,9 @@ def validate(stage):
     pattern=json.loads((stage/'data/pattern-validation.json').read_text())
     if pattern.get('format')!='pattern-validation-v1' or pattern.get('mode')!='SHADOW_RESEARCH_ONLY' or any(pattern.get(key)!='NONE' for key in ('ranking_effect','eligibility_effect','alert_effect')):
         raise ValueError('Pattern validation research is not isolated')
-    return {'status':'DEGRADED' if raw.get('core_missing') or received<configured*.9 or any(raw['coverage']['chain_status_counts'].get(status) for status in ('SOURCE_FAILURE','EMPTY_UNVERIFIED')) else 'SUCCESS',
-            **{key:raw.get(key) for key in ('market_session','session_open_at','session_close_at','generated_at')},'option_provider_health':raw.get('option_provider_health'),'coverage':raw['coverage'],'core_missing':raw.get('core_missing',[]),'scan_id':raw['scan_id']}
+    deadline=raw.get('option_expansion',{}).get('chain_deadline')
+    return {'status':'DEGRADED' if (deadline and deadline['expired']) or raw.get('core_missing') or received<configured*.9 or any(raw['coverage']['chain_status_counts'].get(status) for status in ('SOURCE_FAILURE','EMPTY_UNVERIFIED')) else 'SUCCESS',
+            **{key:raw.get(key) for key in ('market_session','session_open_at','session_close_at','generated_at')},'option_provider_health':raw.get('option_provider_health'),**({'option_chain_deadline':deadline} if deadline else {}),'coverage':raw['coverage'],'core_missing':raw.get('core_missing',[]),'scan_id':raw['scan_id']}
 
 def run():
     started = time.perf_counter()
