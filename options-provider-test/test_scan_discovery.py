@@ -1,0 +1,41 @@
+import copy, unittest
+from datetime import datetime, timedelta, timezone
+from scan_discovery import build
+
+NOW = datetime(2026,12,18,18,0,50,tzinfo=timezone.utc)
+REV = "sha256:"+"a"*64
+COMMIT = "b"*40
+def sample():
+    t = {"scan_id":"test-42","generated_at":"2026-12-18T18:00:30+00:00","market_session":"OPEN"}
+    health = {**t,"session_open_at":"2026-12-18T14:30:00+00:00","session_close_at":"2026-12-18T21:00:00+00:00"}
+    stock = dict(ticker="FIX", direction="DOWN", price=100, setup_qualified=True, bar_complete=True,
+                 bar_end="2026-12-18T18:00:00+00:00", chain_status="SOURCE_FAILURE",execution_state="TRIGGERED")
+    batch = {**t,"environment":"isolated_test","trigger_stops":{"rows":[dict(ticker="FIX",passed=True,published=0,screened=0)]}}
+    return dict(format="isolated-quote-publication-v1",health=health,batch=batch), {**t,"candidates":[stock]}
+
+class BindTest(unittest.TestCase):
+    def test_same_day_identity_only(self):
+        a,b=sample()
+        def fetch(ticker,side,start,end,token):
+            self.assertEqual((ticker,side),("FIX","put"))
+            self.assertEqual(start,end)
+            return {"snapshots":{"FIX261218P00100000":{"latestQuote":{"ap":.30},"greeks":{"delta":-.4}}}}
+        x=build(a,b,REV,COMMIT,"FIX","today",fetch,lambda:NOW)
+        self.assertEqual(x["scan"]["revision"],REV)
+        self.assertEqual(set(x["contracts"][0]),{"ticker","side","expiry","strike","occ_symbol"})
+    def test_refuses_unmatched_and_non_trigger_before_fetch(self):
+        for change in ({"scan_id":"test-43"}, {"market_session":"CLOSED"}):
+            a,b=sample()
+            with self.assertRaises(ValueError):
+                build(a,{**b,**change},REV,COMMIT,"FIX","week",lambda *args:self.fail(),lambda:NOW)
+        a,b=sample()
+        b["candidates"][0]["setup_qualified"]=False
+        with self.assertRaises(ValueError):
+            build(a,b,REV,COMMIT,"FIX","week",lambda *args:self.fail(),lambda:NOW)
+    def test_expiration_mid_request_refused(self):
+        a,b=sample()
+        times=iter([NOW,NOW,NOW+timedelta(minutes=8)])
+        with self.assertRaises(ValueError):
+            build(a,b,REV,COMMIT,"FIX","week",lambda *args:{"snapshots":{}},lambda:next(times))
+if __name__=="__main__":
+    unittest.main()
