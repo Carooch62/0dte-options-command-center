@@ -1,0 +1,9 @@
+# Isolated options-provider comparison
+
+No production changes, scheduled calls, brokerage account reads, or orders. No quotes or credentials belong in this repository.
+
+Run fixtures: `python -m unittest discover -s options-provider-test -v`.
+
+For an authorized private run, supply the Alpaca Basic credentials as APCA_API_KEY_ID and APCA_API_SECRET_KEY and a Tradier sandbox token as TRADIER_SANDBOX_TOKEN via the environment, not command-line arguments or source. Run `python options-provider-test/compare.py YYYY-MM-DD --repeat 3` with a common listed expiration. Quotes are not returned in the output. A partial Alpaca page is flagged, not interpreted as complete coverage.
+
+Optional `--reference` is a private JSON map keyed by exact OCC symbol with bid, ask, bid_at and ask_at fields. Use an independently collected, time-matched benchmark; a delayed feed must be compared to a historical reference for the same quote time. No reference or insufficient matching timestamps means no accuracy result. No combination in this module produces a verified-live suggestion. Tradier sandbox is delayed; its live data is intended for Tradier brokerage trading, not an interchangeable feed for another brokerage.
