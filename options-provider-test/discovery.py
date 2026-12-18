@@ -5,7 +5,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 from compare import contract_key, read
 
-def discover(ticker, start, end, side, limit, fetch, target_strike=None):
+def discover(ticker, start, end, side, limit, fetch, target_strike=None, near_fraction=None):
     rows = {}
     pages = 0
     token = None
@@ -25,7 +25,8 @@ def discover(ticker, start, end, side, limit, fetch, target_strike=None):
             except ValueError:
                 continue
             strike = Decimal(occ[-8:]).scaleb(-3)
-            if start <= exp <= end and strike > 0:
+            near = near_fraction is None or abs(strike - target_strike) <= target_strike * near_fraction
+            if start <= exp <= end and strike > 0 and near:
                 rows[occ] = {'occ_symbol':occ, 'ticker':ticker, 'expiry':exp.isoformat(),
                              'side':side, 'strike':format(strike,'f')}
         token = page.get('next_page_token')
@@ -75,3 +76,4 @@ def main():
 
 if __name__=='__main__':
     main()
+
