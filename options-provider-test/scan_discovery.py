@@ -66,7 +66,7 @@ def build(packet, snapshot, revision, source_commit, ticker, mode, fetch, clock)
         if clock() >= cutoff:
             raise ValueError("Stock bar expired during discovery")
         return fetch(ticker, side, start, end, token)
-    result = discover(ticker, start, end, side, 20, fetch_before_cutoff, price)
+    result = discover(ticker, start, end, side, 20, fetch_before_cutoff, price, near_fraction=Decimal(".03"))
     finished = clock()
     if finished >= cutoff:
         raise ValueError("Stock bar expired during discovery")
