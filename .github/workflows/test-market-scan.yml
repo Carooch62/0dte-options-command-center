@@ -1,7 +1,29 @@
-name: Alpaca paper discovery test
-on: workflow_dispatch
+name: Scan-bound Alpaca paper discovery
+on:
+  workflow_dispatch:
+    inputs:
+      scan_id:
+        description: Exact isolated scan ID
+        required: true
+        type: string
+      ticker:
+        description: Ticker from the isolated scan
+        required: true
+        type: string
+      mode:
+        description: Expiration range
+        required: true
+        type: choice
+        options: [today, week]
+      certificate:
+        description: Base64 public certificate for encrypted handoff (never a private key)
+        required: true
+        type: string
 permissions:
   contents: read
+concurrency:
+  group: isolated-alpaca-scan-discovery
+  cancel-in-progress: false
 jobs:
   alpaca-paper-discovery:
     if: github.ref == 'refs/heads/diagnostics/nasdaq-readonly-20261218'
@@ -10,21 +32,48 @@ jobs:
     environment: alpaca-paper-test
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - name: Run isolated fixtures
-        run: python -m unittest discover -s options-provider-test -v
-      - name: Check free Alpaca chain discovery
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: test/post-20261119
+          path: scanner-publication
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /data/isolated-quote-publication.json
+            /data/market-dashboard-today.json
+      - name: Validate discovery fixtures
+        run: python -m unittest discover -s options-provider-test -q
+      - name: Retrieve metadata and encrypt the isolated handoff
         shell: bash
         env:
+          EXPECTED_SCAN: ${{ inputs.scan_id }}
+          REQUEST_TICKER: ${{ inputs.ticker }}
+          REQUEST_MODE: ${{ inputs.mode }}
+          PUBLIC_CERT: ${{ inputs.certificate }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID || secrets.APCAAPI_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
         run: |
           set -euo pipefail
-          if [[ -z "${APCA_API_KEY_ID:-}" || -z "${APCA_API_SECRET_KEY:-}" ]]; then
-            echo 'Missing the Alpaca paper credential pair in the test environment.'
-            exit 2
-          fi
-          python options-provider-test/discovery.py SPY call 1-7-days --limit 1 --sample-near 728 |
-            python -c 'import json,sys; x=json.load(sys.stdin); assert x["research_only"] and len(x["contracts"]) == 1; print(json.dumps({"diagnostic_identity": x["contracts"][0], "reference_strike":728,"not_a_recommendation":True,"verified_quote":False}))'
+          umask 077
+          [[ "$EXPECTED_SCAN" =~ ^test-[0-9]{1,24}$ ]]
+          [[ "$REQUEST_TICKER" =~ ^[A-Z]{1,6}$ ]]
+          [[ "$REQUEST_MODE" =~ ^(today|week)$ ]]
+          [[ ${#PUBLIC_CERT} -le 6000 && "$PUBLIC_CERT" =~ ^[A-Za-z0-9+/=]+$ ]]
+          temp=$(mktemp -d)
+          trap 'rm -rf "$temp"' EXIT
+          printf '%s' "$PUBLIC_CERT" | base64 -d > "$temp/recipient.pem"
+          [[ "$(head -n 1 "$temp/recipient.pem")" == '-----BEGIN CERTIFICATE-----' ]]
+          ! grep -q 'PRIVATE KEY' "$temp/recipient.pem"
+          openssl x509 -in "$temp/recipient.pem" -noout -checkend 0
+          python -c 'import json,os; x=json.load(open("scanner-publication/data/isolated-quote-publication.json")); assert x["health"]["scan_id"] == os.environ["EXPECTED_SCAN"], "Requested scan no longer current"'
+          python options-provider-test/scan_discovery.py --checkout scanner-publication --ticker "$REQUEST_TICKER" --mode "$REQUEST_MODE" > "$temp/discovery.json"
+          openssl cms -encrypt -binary -aes256 -in "$temp/discovery.json" -outform DER -out "$RUNNER_TEMP/discovery.der" "$temp/recipient.pem"
+          python -c 'import json,sys; x=json.load(open(sys.argv[1])); print(json.dumps({"contract_count":len(x["contracts"]),"complete":x["complete"],"quote_verified":False}))' "$temp/discovery.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-discovery-encrypted
+          path: ${{ runner.temp }}/discovery.der
+          retention-days: 1
+          if-no-files-found: error
