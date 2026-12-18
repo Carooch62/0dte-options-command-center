@@ -5,7 +5,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 from compare import contract_key, read
 
-def discover(ticker, start, end, side, limit, fetch):
+def discover(ticker, start, end, side, limit, fetch, target_strike=None):
     rows = {}
     pages = 0
     token = None
@@ -35,6 +35,8 @@ def discover(ticker, start, end, side, limit, fetch):
             raise ValueError('Unexpected pagination token')
         seen.add(token)
     contracts = sorted(rows.values(), key=lambda x:(x['expiry'],Decimal(x['strike'])))
+    if target_strike is not None:
+        contracts.sort(key=lambda x:(abs(Decimal(x['strike'])-target_strike), x['expiry'], Decimal(x['strike'])))
     return {'format':'alpaca-discovery-only-v1','source':'alpaca_indicative',
             'research_only':True,'quote_verification':'robinhood_on_demand_required',
             'complete':not token and len(contracts)<=limit, 'identified':len(contracts),
@@ -46,7 +48,10 @@ def main():
     p.add_argument('side', choices=('call','put'))
     p.add_argument('window', choices=('same-day','1-7-days'))
     p.add_argument('--limit', choices=range(1,21), default=20, type=int)
+    p.add_argument('--sample-near',type=Decimal,help='Pick one diagnostic identity near an illustrative strike; not a trading rank')
     a=p.parse_args()
+    if a.sample_near is not None and (not a.sample_near.is_finite() or a.sample_near<=0):
+        p.error('Expected positive finite sample strike')
     ticker=a.ticker.upper()
     if not re.fullmatch(r'[A-Z]{1,6}',ticker):
         p.error('Expected a U.S. stock or ETF root using letters only')
@@ -64,7 +69,7 @@ def main():
         return read('https://data.alpaca.markets/v1beta1/options/snapshots/'+ticker,params,
                     {'APCA-API-KEY-ID':key,'APCA-API-SECRET-KEY':secret})
     try:
-        print(json.dumps(discover(ticker,start,end,a.side,a.limit,fetch),sort_keys=True))
+        print(json.dumps(discover(ticker,start,end,a.side,a.limit,fetch,a.sample_near),sort_keys=True))
     except Exception as exc:
         p.exit(1,'Provider request failed: '+type(exc).__name__+'\n')
 

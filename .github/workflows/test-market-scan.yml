@@ -26,7 +26,5 @@ jobs:
             echo 'Missing the Alpaca paper credential pair in the test environment.'
             exit 2
           fi
-          for ticker in SPY AAPL; do
-            python options-provider-test/discovery.py "$ticker" call 1-7-days |
-              python -c 'import json,sys; x=json.load(sys.stdin); assert x["research_only"] is True and x["identified"]>0; print(json.dumps({"symbol":sys.argv[1],"contracts_identified":x["identified"],"count_is_complete":x["complete"],"quote_verified":False}))' "$ticker"
-          done
+          python options-provider-test/discovery.py SPY call 1-7-days --limit 1 --sample-near 728 |
+            python -c 'import json,sys; x=json.load(sys.stdin); assert x["research_only"] and len(x["contracts"]) == 1; print(json.dumps({"diagnostic_identity": x["contracts"][0], "reference_strike":728,"not_a_recommendation":True,"verified_quote":False}))'

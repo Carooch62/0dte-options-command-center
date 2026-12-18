@@ -1,5 +1,6 @@
 import unittest
 from datetime import date
+from decimal import Decimal
 from unittest.mock import Mock
 from discovery import discover
 
@@ -24,6 +25,12 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(d['identified'],2)
         self.assertFalse(d['complete'])
         self.assertEqual(len(d['contracts']),1)
+
+    def test_sample_is_identity_only(self):
+        read=lambda _: {'snapshots':{'SPY261218C00640000':{},'SPY261218C00651000':{}}}
+        result=discover('SPY',self.date0,self.date0,'call',1,read,Decimal('650'))
+        self.assertEqual(result['contracts'][0]['occ_symbol'],'SPY261218C00651000')
+        self.assertNotIn('rank',result['contracts'][0])
 
     def test_empty_is_distinct_from_invalid_schema(self):
         self.assertEqual(discover('SPY',self.date0,self.date0,'call',20,lambda _: {'snapshots':{}})['identified'],0)
