@@ -29,6 +29,12 @@ export function buildDiscoveryHandoff(batch,snapshot,discovery,ticker,mode,now=D
  assert(discovery?.format==='alpaca-discovery-only-v1'&&discovery.source==='alpaca_indicative'&&
    discovery.research_only===true&&discovery.quote_verification==='robinhood_on_demand_required'&&
    Array.isArray(discovery.contracts)&&discovery.contracts.length<=20,'INVALID_DISCOVERY');
+ const origin=discovery.scan;
+ const observed=Date.parse(origin?.discovered_at), at=Date.parse(batch.generated_at);
+ assert(origin?.scan_id===batch.scan_id&&origin.revision===batch.scan_revision&&
+   /^sha256:[a-f0-9]{64}$/.test(origin.revision)&&/^[a-f0-9]{40}$/.test(origin.source_commit)&&origin.generated_at===batch.generated_at&&
+   origin.bar_end===row.bar_end&&origin.ticker===ticker&&origin.mode===mode&&
+   Number.isFinite(observed)&&at<=observed&&observed<=now&&observed<=deadline,'DISCOVERY_SCAN_MISMATCH');
  const side=row.direction==='UP'?'call':'put', found=[], keys=new Set();
  for(const i of discovery.contracts){
    assert(i&&Object.keys(i).length===allowed.length&&allowed.every(k=>Object.hasOwn(i,k))&&
@@ -58,7 +64,8 @@ export function reviewDiscoveryHandoff(batch,snapshot,discovery,file,ticker,mode
  try{pack=acceptOnDemandQuotePack(file);}
  catch{return {status:'INVALID_FILE',checked:0};}
  const exact=new Set(offer.offers.map(i=>key(i.ticker,i.expiry,i.side,i.strike)));
- if(pack.observations.some(o=>o.scan_id!==offer.scan_id||!exact.has(key(o.instrument.chain_symbol,o.instrument.expiration_date,o.instrument.type,o.instrument.strike_price))))
+ if(pack.observations.some(o=>o.scan_id!==offer.scan_id||Date.parse(o.received_at)<Date.parse(discovery.scan.discovered_at)||!exact.has(key(o.instrument.chain_symbol,o.instrument.expiration_date,o.instrument.type,o.instrument.strike_price))))
    return {status:'NOT_DISCOVERED_EXACT_CONTRACT',checked:0};
  return reviewManualFallback(batch,snapshot,file,ticker,mode,range,now);
 }
+
