@@ -1,0 +1,173 @@
+import {reviewManualFallback} from './manual-quote-fallback.js';
+import {buildDiscoveryHandoff,reviewDiscoveryHandoff} from './alpaca-discovery-handoff.js';
+import {isolatedPacketLoader} from './private-candidates.js';
+import {scanIsFresh,stockBarDeadline,quoteSubjects,exactQuoteRequestFile,acceptOnDemandQuotePack,reviewOnDemandQuote} from './on-demand-option-quote.js';
+
+const labels={
+ SCAN_NOT_CURRENT:'Load a fresh test scan',NO_EXACT_SELECTION:'Select the exact contract',BAR_NOT_CURRENT:'The stock bar is no longer current',
+ QUOTE_NOT_IMPORTED:'No quote imported for review',QUOTE_NOT_VERIFIED:'Quote not verified',FRESH_QUOTE_MATCHED:'Fresh imported quote matched'};
+const stopLabels={VOLUME:'volume below 20 contracts',SPREAD:'spread limit',BOOK_OR_STRIKE:'unusable quote or too far from the stock price',
+ EXPIRY:'outside 0–14 days',SIDE:'wrong direction',ASK:'no valid ask',DELTA:'delta outside the allowed range',IDENTITY:'invalid contract identity'};
+export function triggerStopText(row){
+ if(!row.passed)return 'Stock checks stopped here: '+(row.stock_reasons?.join(' · ')||'setup not confirmed');
+ if(row.published>0)return `Quote review: ${row.published} exact contract${row.published===1?'':'s'} available in the contract picker.`;
+ if(row.screened>0)return 'Batch limit: qualifying public candidates were not included for quote review.';
+ const reasons=Object.entries(row.rejected||{}).filter(([tag,n])=>Object.hasOwn(stopLabels,tag)&&Number.isSafeInteger(n)&&n>0);
+ if(!reasons.length)return 'Contract checks: no usable contract rows were available in this scan.';
+ const near=reasons.filter(([tag])=>['VOLUME','SPREAD','DELTA'].includes(tag));
+ const earlier=reasons.filter(([tag])=>!['VOLUME','SPREAD','DELTA'].includes(tag));
+ const list=entries=>entries.map(([tag,n])=>`${n} ${stopLabels[tag]}`).join(', ');
+ return 'Contract checks: '+(near.length?list(near)+(earlier.length?'; other rows dropped earlier ('+list(earlier)+')':''):list(earlier))+'. No contract reached quote review.';
+}
+export function mountOnDemandQuotePanel(doc,env){
+ if(env.hostname!=='0dte-options-command-center-test.h69htk56cq.workers.dev')return;
+ const el=id=>doc.getElementById(id);
+ const select=el('contract'), input=el('quotes'), btn=el('load'), download=el('download');
+ el('availability').hidden=true;el('module').hidden=false;
+ let batch=null,evidence=null,busy=false,importVersion=0,stopsState;
+ const manual=el('manual-fallback-file');
+ const alpaca=el('alpaca-discovery-file');
+ let discovery=null,pinnedStock=null,requestedDiscovery=false,manualToken=0;
+ const load=isolatedPacketLoader(async path=>{
+  const reply=await env.fetch(path,{cache:'no-store',signal:AbortSignal.timeout(12000)});
+  if(!reply.ok)throw Error('No current isolated regular-session scan is available.');
+  return reply.json();
+ },env.now);
+ const txt=(id,s)=>{const target=el(id);if(target.textContent!==s)target.textContent=s;};
+ function render(){
+  const now=env.now();
+  const res=reviewOnDemandQuote(batch,select.value,evidence,now);
+  const fresh=scanIsFresh(batch,now);
+  const subject=fresh&&select.value?quoteSubjects(batch).find(x=>x.selector===select.value):null;
+  const deadline=subject?stockBarDeadline(batch,subject.bar_end):null;
+  const seconds=deadline===null?null:Math.max(0,Math.ceil((deadline-now)/1000));
+  const expired=batch&&(!fresh||res.status==='BAR_NOT_CURRENT');
+  txt('stock-clock',busy||!batch?'':expired?
+   'Stock data is no longer current. Wait for the next completed 5-minute bar, then load a fresh scan.':
+   seconds===null?(select.disabled?'':'Select a contract to see its stock-bar time remaining.'):
+   `Stock bar: ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} remaining. Fetch the exact quote last; its provider timestamp has a separate 60-second limit.`);
+  const stops=fresh&&!busy?batch.trigger_stops:null;
+  const stopKey=stops||(!batch||busy?'empty':fresh?'older':'expired');
+  if(stopsState!==stopKey){
+   stopsState=stopKey;
+   const rows=Array.isArray(stops?.rows)?stops.rows:[];
+   const list=el('stop-rows');
+   list.hidden=!rows.length;
+   list.replaceChildren(...rows.slice(0,150).map(row=>{
+    const item=doc.createElement('li');
+    item.textContent=row.ticker+' · '+triggerStopText(row);
+    return item;
+   }));
+   txt('stop-summary',Array.isArray(stops?.rows)?
+    (stops.total>rows.length?`Showing ${rows.length} of ${stops.total} triggered or confirmed stocks.`:
+     rows.length?`${rows.length} triggered or confirmed stocks in this scan.`:'No triggered or confirmed stocks in this scan.'):
+    stopKey==='older'?'This scan did not include stop reasons. Load a newer test scan.':
+    stopKey==='expired'?'This scan is no longer current. Load a fresh test scan.':'Load a test scan to see its trigger checks.');
+  }
+  input.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
+  download.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
+  const canReview=!busy&&fresh&&stops?.rows?.some(x=>x.passed===true&&x.screened===0&&x.published===0);
+  if(alpaca)alpaca.disabled=!canReview;
+  if(manual)manual.disabled=!canReview||(requestedDiscovery&&!discovery);
+  txt('result',labels[res.status]);
+  el('details').hidden=!res.quote&&!res.reasons;
+  txt('clocks',res.quote?`Provider time ${res.quote.observed_at}; receipt ${res.quote.received_at}. Delta group: ${res.quote.delta_check}. A separate Greek timestamp is not supplied.`:
+   (res.reasons||[]).map(s=>s.toLowerCase().replaceAll('_',' ')).join(' · '));
+  txt('book',res.quote?`Bid $${res.quote.bid.toFixed(2)} × ${res.quote.bid_size} · Ask $${res.quote.ask.toFixed(2)} × ${res.quote.ask_size} · Delta ${res.quote.delta} · Theta ${res.quote.theta}`:'');
+ }
+ btn.onclick=async()=>{
+  if(busy)return;
+  busy=true;btn.disabled=true;importVersion++;evidence=null;input.value='';render();
+  txt('import-status','');txt('scan-status','Loading latest isolated scan…');
+  try{
+   const next=await load(batch);if(!scanIsFresh(next,env.now()))throw Error('No current isolated regular-session scan is available.');
+   batch=next;const opts=quoteSubjects(batch);
+   const option=(v,t)=>{const o=doc.createElement('option');o.value=v;o.textContent=t;return o;};
+   select.replaceChildren(option('','Choose a contract'),...opts.map(x=>option(x.selector,`${x.ticker} · ${x.expiry} · ${x.side.toUpperCase()} ${x.strike}`)));
+   select.disabled=!opts.length;
+   txt('scan-status',`Scan ${batch.scan_id} · ${opts.length} available in the bounded test batch.`);
+  }catch{
+   batch=null;select.replaceChildren();select.disabled=true;txt('scan-status','No current matching isolated scan is available. During market hours, try again after the next completed 5-minute bar.');
+  }finally{busy=false;btn.disabled=false;render();}
+ };
+ select.onchange=()=>{importVersion++;evidence=null;input.value='';txt('import-status','');render();};
+ download.onclick=()=>{
+  try{const file=exactQuoteRequestFile(batch,select.value,env.now());env.download(file);}
+  catch(e){txt('scan-status',e.message);render();}
+ };
+ input.onchange=async()=>{
+  const file=input.files?.[0];if(!file)return;
+  const version=++importVersion;evidence=null;render();
+  try{
+   if(file.size>5_000_000)throw Error('Select a quote-only file under 5 MB.');
+   const imported=acceptOnDemandQuotePack(JSON.parse(await file.text()));
+   if(version!==importVersion)return;
+   evidence=imported;txt('import-status','Quote file loaded locally. Nothing was uploaded.');
+  }catch{
+   if(version!==importVersion)return;
+   txt('import-status','Could not read a quote-only file. Export a new one from the signed-in Quotes page.');
+  }finally{if(version===importVersion)render();}
+ };
+ if(manual){
+  const snapshotPath='https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/test/post-20261119/data/market-dashboard-today.json';
+  const stockSnapshot=async()=>{
+   const r=await env.fetch(snapshotPath,{cache:'no-store',signal:AbortSignal.timeout(10000)});
+   if(!r.ok)throw Error('SCAN_NOT_CURRENT');
+   return r.json();
+  };
+  const filters=()=>({symbol:el('manual-symbol').value.trim().toUpperCase(),mode:el('manual-expiry').value,
+    range:{ask_min:Number(el('manual-min').value),ask_max:Number(el('manual-max').value)}});
+  const reset=()=>{manualToken++;manual.value='';txt('manual-fallback-result','Select a fresh test scan and import a private quote-only file.');};
+  const clearDiscovery=()=>{reset();discovery=null;pinnedStock=null;requestedDiscovery=false;
+    if(alpaca){alpaca.value='';txt('alpaca-discovery-result','Optional: load Alpaca identities before requesting the exact Robinhood quote.');}render();};
+  const launch=btn.onclick;btn.onclick=async()=>{clearDiscovery();await launch();};
+  for(const id of ['manual-symbol','manual-expiry'])el(id).onchange=clearDiscovery;
+  for(const id of ['manual-min','manual-max'])el(id).onchange=reset;
+  if(alpaca)alpaca.onchange=async()=>{
+   const local=alpaca.files?.[0],version=++manualToken,current=batch;
+   if(!local)return;
+   requestedDiscovery=true;discovery=null;pinnedStock=null;manual.value='';render();
+   try{
+    if(local.size>100000)throw Error();
+    const candidate=JSON.parse(await local.text()),stock=await stockSnapshot(),choice=filters();
+    if(version!==manualToken||current!==batch)return;
+    const h=buildDiscoveryHandoff(current,stock,candidate,choice.symbol,choice.mode,env.now());
+    if(!h.offers.length){
+     txt('alpaca-discovery-result',h.complete?'No exact discovery identity matches this selection.':'Discovery was incomplete; no matching identity was present in the sample.');return;
+    }
+    discovery=candidate;pinnedStock=stock;
+    txt('alpaca-discovery-result',h.offers.length+' discovery identities loaded. Fetch the exact Robinhood quote on demand; Alpaca prices are not used.');
+   }catch{
+    if(version===manualToken)txt('alpaca-discovery-result','Could not match the discovery identities to a fresh qualifying test trigger.');
+   }finally{if(version===manualToken)render();}
+  };
+  manual.onchange=async()=>{
+   const selection=manual.files?.[0],version=++manualToken,current=batch;
+   if(!selection)return;
+   try{
+    if(selection.size>1000000)throw Error();
+    const file=JSON.parse(await selection.text());
+    // Only the public, isolated stock snapshot is fetched. The file never leaves this tab.
+    // For Alpaca, bind the stock snapshot before the short Robinhood quote window starts.
+    if(requestedDiscovery&&!discovery)return;
+    const stock=discovery?pinnedStock:await stockSnapshot();
+    if(version!==manualToken||current!==batch)return;
+    const choice=filters();
+    const r=discovery?reviewDiscoveryHandoff(current,stock,discovery,file,choice.symbol,choice.mode,choice.range,env.now()):
+      reviewManualFallback(current,stock,file,choice.symbol,choice.mode,choice.range,env.now());
+    const labels={SCAN_NOT_CURRENT:'Could not match fresh test stock data to this scan. Load a new test scan.',STOCK_NOT_READY:'No fresh qualifying trigger with an unavailable option source for that ticker.',MISMATCH:'The quote file does not match this scan, ticker or direction.',INVALID_FILE:'Use a quote-only file with 1–20 contracts and no account details.',INVALID_RANGE:'Enter a valid ask range.'};
+    txt('manual-fallback-result',r.status==='REVIEWED'?
+      `${r.checked} of ${r.imported} imported quotes passed the exact quote checks; ${r.priceMatches} matched the ask range at review. This file is a sample, not a full chain or scanner suggestion.`:
+      labels[r.status]||(r.status==='NOT_DISCOVERED_EXACT_CONTRACT'?'That Robinhood quote does not match an Alpaca discovery identity.':'The discovery or quote evidence could not be accepted.'));
+   }catch{if(version===manualToken)txt('manual-fallback-result','Could not check this file against the latest isolated scan.');}
+  };
+ }
+ // Only reevaluate local freshness; never fetch or poll in the background.
+ env.setInterval(render,1000);
+ render();
+}
+if(typeof window!=='undefined')mountOnDemandQuotePanel(document,{
+ hostname:location.hostname,fetch:(...args)=>fetch(...args),now:Date.now,setInterval:(...args)=>setInterval(...args),
+ download(file){const url=URL.createObjectURL(new Blob([JSON.stringify(file,null,2)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download='isolated-exact-contract.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+});

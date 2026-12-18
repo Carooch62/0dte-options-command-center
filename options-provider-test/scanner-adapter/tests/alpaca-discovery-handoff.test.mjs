@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {buildDiscoveryHandoff,reviewDiscoveryHandoff} from '../alpaca-discovery-handoff.js';
+const now=Date.parse('2026-12-17T18:20:15Z'),iso=t=>new Date(t).toISOString(),
+ scan_id='test-manual-fixture',generated_at=iso(now-15000),id='22222222-2222-4222-8222-222222222222';
+const batch={scan_id,generated_at,environment:'isolated_test',market_session:'OPEN',scan_revision:'a'.repeat(40),qa_ask_range:{ask_min:0,ask_max:null},
+ session_open_at:'2026-12-17T14:30:00Z',session_close_at:'2026-12-17T21:00:00Z',candidates:[],
+ trigger_stops:{rows:[{ticker:'FIX',passed:true,screened:0,published:0}]}};
+const row={ticker:'FIX',setup_qualified:true,direction:'UP',execution_state:'TRIGGERED',bar_end:iso(now-15000),bar_complete:true,price:100,chain_status:'SOURCE_FAILURE'};
+const snapshot={scan_id,generated_at,market_session:'OPEN',candidates:[row]};
+const o={scan_id,received_at:iso(now-1000),instrument:{id,chain_symbol:'FIX',expiration_date:'2026-12-18',type:'call',strike_price:'101',
+ state:'active',tradability:'tradable',trade_value_multiplier:100,sellout_datetime:'2026-12-18T20:45:00Z'},
+ quote:{instrument_id:id,updated_at:iso(now-2000),bid_price:.24,ask_price:.26,bid_size:4,ask_size:6,delta:.4,theta:-.05,volume:25}};
+const pack=(observations=[o])=>({format:'robinhood-research-v1',coverage_mode:'observations_only',accounts:[],bars:[],retrieved_at:iso(now),observations});
+
+const ident={occ_symbol:'FIX261218C00101000',ticker:'FIX',expiry:'2026-12-18',side:'call',strike:'101'};
+const discovery=(contracts=[ident],complete=true)=>({format:'alpaca-discovery-only-v1',source:'alpaca_indicative',research_only:true,
+  quote_verification:'robinhood_on_demand_required',complete,contracts});
+const check=(opts={})=>reviewDiscoveryHandoff(opts.batch??batch,opts.snapshot??snapshot,opts.d??discovery(),opts.p??pack(),
+  'FIX',opts.mode??'week',opts.range??{ask_min:.1,ask_max:1},opts.now??now);
+test('Alpaca identity remains unpriced; exact fresh Robinhood quote drives editable ask filter',()=>{
+ const h=buildDiscoveryHandoff(batch,snapshot,discovery(),'FIX','week',now);
+ assert.equal(h.offers.length,1);
+ assert.equal(h.offers[0].ask,undefined);
+ assert.deepEqual(check(),{status:'REVIEWED',checked:1,priceMatches:1,imported:1});
+ assert.equal(check({range:{ask_min:.10,ask_max:.20}}).priceMatches,0);
+ assert.equal(check({mode:'today'}).status,'NO_DISCOVERED_MATCH');
+});
+test('rejects provider quote fields, wrong OCC identity and partial coverage',()=>{
+ assert.equal(check({d:discovery([{...ident,ask:.25}])}).status,'INVALID_DISCOVERY_IDENTITY');
+ assert.equal(check({d:discovery([{...ident,strike:102}])}).status,'INVALID_DISCOVERY_IDENTITY');
+ assert.equal(check({d:discovery([ident,ident])}).status,'DUPLICATE_DISCOVERY_IDENTITY');
+ assert.equal(check({d:discovery([],false)}).status,'DISCOVERY_COVERAGE_INCOMPLETE');
+});
+test('rejects unrelated evidence and keeps existing freshness and quality gates',()=>{
+ assert.equal(check({p:pack([{...o,instrument:{...o.instrument,strike_price:'102'}}])}).status,'NOT_DISCOVERED_EXACT_CONTRACT');
+ assert.equal(check({now:now+61000}).checked,0);
+ assert.equal(check({p:pack([{...o,quote:{...o.quote,bid_size:0}}])}).checked,0);
+ assert.equal(check({snapshot:{...snapshot,scan_id:'test-other'}}).status,'SCAN_NOT_CURRENT');
+ assert.equal(check({snapshot:{...snapshot,candidates:[{...row,setup_qualified:false}]}}).status,'STOCK_NOT_READY');
+});
+
+import {mountOnDemandQuotePanel} from '../on-demand-option-quote-panel.js';
+test('test panel binds discovery and stock snapshot before checking local Robinhood evidence',async()=>{
+ const nodes=new Map(),calls=[];
+ const make=()=>({value:'',textContent:'',disabled:false,replaceChildren(...x){this.value=x[0]?.value||'';}});
+ const get=k=>{if(!nodes.has(k))nodes.set(k,make());return nodes.get(k);};
+ const b={...batch,format:'candidate-identities-v1',selection_policy:'private-delta-handoff-v2',max_per_ticker:2,
+   included_contracts:0,total_contracts:0,qualifying_contracts:0,omitted_contracts:0};
+ mountOnDemandQuotePanel({getElementById:get,createElement:make},{hostname:'0dte-options-command-center-test.h69htk56cq.workers.dev',
+  now:()=>now,setInterval:()=>{},download:()=>assert.fail('Unverified discovery must not be exported as a recommendation'),
+  fetch:async(url,options)=>{assert.equal(options?.body,undefined);calls.push(url);
+    return Response.json(calls.length===1?{format:'isolated-quote-packet-v1',revision:b.scan_revision,batch:b,health:b}:snapshot);}
+ });
+ await get('load').onclick();
+ for(const [k,v] of [['manual-symbol','FIX'],['manual-expiry','week'],['manual-min','.10'],['manual-max','1.00']])get(k).value=v;
+ get('alpaca-discovery-file').files=[{size:100,text:async()=>JSON.stringify(discovery())}];
+ await get('alpaca-discovery-file').onchange();
+ assert.match(get('alpaca-discovery-result').textContent,/1 discovery identities loaded/);
+ assert.equal(calls.length,2);
+ get('manual-fallback-file').files=[{size:100,text:async()=>JSON.stringify(pack())}];
+ await get('manual-fallback-file').onchange();
+ assert.match(get('manual-fallback-result').textContent,/1 matched the ask range/);
+ assert.equal(calls.length,2,'no stock fetch in the quote window');
+ get('manual-max').value='.20';
+ get('manual-max').onchange();
+ await get('manual-fallback-file').onchange();
+ assert.match(get('manual-fallback-result').textContent,/0 matched the ask range/);
+ const f=pack([{...o,instrument:{...o.instrument,strike_price:'102'}}]);
+ get('manual-fallback-file').files=[{size:100,text:async()=>JSON.stringify(f)}];
+ await get('manual-fallback-file').onchange();
+ assert.match(get('manual-fallback-result').textContent,/does not match an Alpaca discovery identity/);
+});
