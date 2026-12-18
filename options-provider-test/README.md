@@ -11,3 +11,5 @@ Optional `--reference` is a private JSON map keyed by exact OCC symbol with bid,
 ## Alpaca discovery-only pilot
 
 Run `python options-provider-test/discovery.py SPY call same-day` or select `1-7-days`. The output is a bounded list of contract identities, never prices, Greeks, rank or a scanner suggestion. Take an exact identity to the existing on-demand Robinhood flow; keep any manual quote evidence private and subject to the existing freshness and exact-instrument checks. This CLI is not connected to production or installed in the hosted dashboard.
+
+The manual Actions workflow on the diagnostic branch can read paper-only credentials from the `alpaca-paper-test` environment. Restrict this environment to the diagnostic branch and store keys as environment secrets, never in files or chat. It reads only market data, runs only on demand, and logs counts, not keys or price data. No quote is marked verified.

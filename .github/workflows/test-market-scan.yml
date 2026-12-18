@@ -1,17 +1,32 @@
-name: Nasdaq response-phase diagnostic
+name: Alpaca paper discovery test
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  nasdaq-phase:
+  alpaca-paper-discovery:
+    if: github.ref == 'refs/heads/diagnostics/nasdaq-readonly-20261218'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 3
+    environment: alpaca-paper-test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install requests==2.34.2 urllib3==2.8.1 certifi==2026.11.20
-      - run: python -m unittest discover -s nasdaq-timeout-test -v
-      - name: Check response phase for two option-chain requests
-        run: python nasdaq-timeout-test/phase_probe.py
+      - name: Run isolated fixtures
+        run: python -m unittest discover -s options-provider-test -v
+      - name: Check free Alpaca chain discovery
+        shell: bash
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${APCA_API_KEY_ID:-}" || -z "${APCA_API_SECRET_KEY:-}" ]]; then
+            echo 'Missing the Alpaca paper credential pair in the test environment.'
+            exit 2
+          fi
+          for ticker in SPY AAPL; do
+            python options-provider-test/discovery.py "$ticker" call 1-7-days |
+              python -c 'import json,sys; x=json.load(sys.stdin); assert x["research_only"] is True and x["identified"]>0; print(json.dumps({"symbol":sys.argv[1],"contracts_identified":x["identified"],"count_is_complete":x["complete"],"quote_verified":False}))' "$ticker"
+          done
