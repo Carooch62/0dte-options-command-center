@@ -110,15 +110,16 @@ export function mountOnDemandQuotePanel(doc,env){
  };
  if(manual){
   const snapshotPath='https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/test/post-20261119/data/market-dashboard-today.json';
-  const stockSnapshot=async()=>{
-   const r=await env.fetch(snapshotPath,{cache:'no-store',signal:AbortSignal.timeout(10000)});
+  const stockSnapshot=async(revision)=>{
+   const path=revision&&/^[a-f0-9]{40}$/.test(revision)?snapshotPath.replace('test/post-20261119',revision):snapshotPath;
+   const r=await env.fetch(path,{cache:'no-store',signal:AbortSignal.timeout(10000)});
    if(!r.ok)throw Error('SCAN_NOT_CURRENT');
    return r.json();
   };
   const filters=()=>({symbol:el('manual-symbol').value.trim().toUpperCase(),mode:el('manual-expiry').value,
     range:{ask_min:Number(el('manual-min').value),ask_max:Number(el('manual-max').value)}});
   const reset=()=>{manualToken++;manual.value='';txt('manual-fallback-result','Select a fresh test scan and import a private quote-only file.');};
-  const clearDiscovery=()=>{reset();discovery=null;pinnedStock=null;requestedDiscovery=false;
+  const clearDiscovery=()=>{reset(); if(el('alpaca-identity-rows'))el('alpaca-identity-rows').replaceChildren();discovery=null;pinnedStock=null;requestedDiscovery=false;
     if(alpaca){alpaca.value='';txt('alpaca-discovery-result','Optional: load Alpaca identities before requesting the exact Robinhood quote.');}render();};
   const launch=btn.onclick;btn.onclick=async()=>{clearDiscovery();await launch();};
   for(const id of ['manual-symbol','manual-expiry'])el(id).onchange=clearDiscovery;
@@ -126,16 +127,23 @@ export function mountOnDemandQuotePanel(doc,env){
   if(alpaca)alpaca.onchange=async()=>{
    const local=alpaca.files?.[0],version=++manualToken,current=batch;
    if(!local)return;
-   requestedDiscovery=true;discovery=null;pinnedStock=null;manual.value='';render();
+   requestedDiscovery=true;discovery=null;pinnedStock=null;manual.value='';if(el('alpaca-identity-rows'))el('alpaca-identity-rows').replaceChildren();render();
    try{
     if(local.size>100000)throw Error();
-    const candidate=JSON.parse(await local.text()),stock=await stockSnapshot(),choice=filters();
+    const candidate=JSON.parse(await local.text()),choice=filters();
+    if(candidate.scan?.revision!==current?.scan_revision||!(/^[a-f0-9]{40}$/.test(candidate.scan?.source_commit||'')))
+     throw Error('DISCOVERY_SCAN_MISMATCH');
+    const stock=await stockSnapshot(candidate.scan.source_commit);
     if(version!==manualToken||current!==batch)return;
     const h=buildDiscoveryHandoff(current,stock,candidate,choice.symbol,choice.mode,env.now());
     if(!h.offers.length){
      txt('alpaca-discovery-result',h.complete?'No exact discovery identity matches this selection.':'Discovery was incomplete; no matching identity was present in the sample.');return;
     }
     discovery=candidate;pinnedStock=stock;
+    const identityRows=el('alpaca-identity-rows');
+    if(identityRows)identityRows.replaceChildren(...h.offers.map(o=>{
+     const li=doc.createElement('li');li.textContent=o.ticker+' · '+o.expiry+' · '+o.side.toUpperCase()+' $'+o.strike;return li;
+    }));
     txt('alpaca-discovery-result',h.offers.length+' discovery identities loaded. Fetch the exact Robinhood quote on demand; Alpaca prices are not used.');
    }catch{
     if(version===manualToken)txt('alpaca-discovery-result','Could not match the discovery identities to a fresh qualifying test trigger.');
@@ -171,3 +179,4 @@ if(typeof window!=='undefined')mountOnDemandQuotePanel(document,{
  download(file){const url=URL.createObjectURL(new Blob([JSON.stringify(file,null,2)],{type:'application/json'}));
   const a=document.createElement('a');a.href=url;a.download='isolated-exact-contract.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 });
+
