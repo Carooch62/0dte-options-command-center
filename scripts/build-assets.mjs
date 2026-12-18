@@ -60,6 +60,7 @@ const assets = [
 ];
 if (process.env.INCLUDE_ISOLATED_QUOTE_REVIEW === 'true') {
   assets.push("on-demand-option-quote.html", "on-demand-option-quote.js", "on-demand-option-quote-panel.js", "manual-quote-fallback.js");
+  assets.push("alpaca-option-quote.html", "alpaca-quote-panel.js", "alpaca-discovery-handoff.js");
 }
 for (const file of assets) {
   if (!statSync(join(root, file)).isFile()) throw new Error('Missing browser asset: ' + file);
