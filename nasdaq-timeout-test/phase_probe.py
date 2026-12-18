@@ -1,8 +1,7 @@
-import json, random, time, threading, requests
+import json, time, requests
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 ET=ZoneInfo('America/New_York')
-HTTP_CLIENT=threading.local()
 CORE_TICKERS={'SPY','QQQ','IWM','GLD','SMH','XLF'}
 def number(v,default=0):
  try:return float(v)
@@ -27,24 +26,6 @@ def num(v):
     except Exception:
         return 0.0
 
-
-
-def request_json(url, *, timeout=8, **kwargs):
-    if not hasattr(HTTP_CLIENT, 'session'):
-        HTTP_CLIENT.session = requests.Session()
-    session = HTTP_CLIENT.session
-    for attempt in range(1):
-        try:
-            # Keep sockets warm without carrying provider cookies between requests.
-            session.cookies.clear()
-            r = session.get(url, timeout=timeout, **kwargs)
-            r.raise_for_status()
-            return r.json()
-        except (requests.RequestException, ValueError) as exc:
-            code = getattr(getattr(exc, 'response', None), 'status_code', None)
-            if attempt == 0 or (code is not None and code != 429 and code < 500):
-                raise
-            time.sleep(min(2, .3 * 2 ** attempt + random.uniform(0, .2)))
 
 
 def parse_nasdaq_rows(rows, today, max_days=0):
@@ -96,29 +77,54 @@ def parse_nasdaq_rows(rows, today, max_days=0):
     return out
 
 
-def nasdaq_options(t):
-    today = datetime.now(ET).date()
-    data = request_json(f'https://api.nasdaq.com/api/quote/{t}/option-chain',
-                        params={'assetclass':'etf' if t in CORE_TICKERS else 'stocks','limit':'1000'},
-                        headers={**HEADERS,'Referer':'https://www.nasdaq.com/'})
-    rows = ((data.get('data') or {}).get('table') or {}).get('rows')
-    if not isinstance(rows,list) or not rows: raise ValueError('empty Nasdaq chain')
-    opts = parse_nasdaq_rows(rows,today,max_days=31)
-    for o in opts:
-        o['contract_id'] = f"{t}:{o['expiry']}:{o['side']}:{o['strike']}"
-    # This fallback may be paginated/incomplete, so empty is not proof of no expiry.
-    return {'contracts':opts,'source':'Nasdaq public chain','timestamp':None,
-            'status':'SUCCESS' if any(o['dte']==0 for o in opts) else 'EMPTY_UNVERIFIED'}
+
+def probe(session, ticker):
+    """One ordinary options request. Return only counts, status and timing."""
+    started = time.monotonic()
+    stage = 'before_headers'
+    result = {'ticker': ticker, 'http_status': None}
+    try:
+        session.cookies.clear()
+        with session.get(
+            f'https://api.nasdaq.com/api/quote/{ticker}/option-chain',
+            params={'assetclass': 'etf' if ticker in CORE_TICKERS else 'stocks', 'limit': '1000'},
+            headers={**HEADERS, 'Referer': 'https://www.nasdaq.com/'},
+            timeout=(8, 8), stream=True,
+        ) as reply:
+            result.update(http_status=reply.status_code,
+                          headers_seconds=round(time.monotonic() - started, 2))
+            stage = 'http_response'
+            reply.raise_for_status()
+            stage = 'body_read'
+            payload = reply.content
+            result.update(body_bytes=len(payload),
+                          body_seconds=round(time.monotonic() - started, 2))
+            stage = 'decode'
+            packet = json.loads(payload)
+            stage = 'shape'
+            rows = ((packet.get('data') or {}).get('table') or {}).get('rows')
+            if not isinstance(rows, list) or not rows:
+                raise ValueError('empty or invalid options rows')
+            stage = 'parse'
+            options = parse_nasdaq_rows(rows, datetime.now(ET).date(), max_days=31)
+            usable = sum(0 <= o['dte'] <= 7 and 0 < o['bid'] <= o['ask'] for o in options)
+            result.update(stage='complete', rows=len(rows), parsed=len(options),
+                          two_sided_0_7=usable, usable=bool(usable))
+    except Exception as exc:
+        result.update(stage=stage, error=type(exc).__name__, usable=False)
+    result['elapsed_seconds'] = round(time.monotonic() - started, 2)
+    return result
 
 
-success = True
-for ticker in ('SPY','AAPL'):
- start=time.monotonic()
- try:
-  result=nasdaq_options(ticker); contracts=result['contracts']; success &= any(0<=o['dte']<=7 and 0<o['bid']<=o['ask'] for o in contracts); print(json.dumps({'ticker':ticker,'status':result['status'],'parsed':len(contracts),'two_sided_0_7':sum(0<=o['dte']<=7 and 0<o['bid']<=o['ask'] for o in contracts),'elapsed_s':round(time.monotonic()-start,2)}),flush=True)
- except Exception as e:
-  success = False
-  print(json.dumps({'ticker':ticker,'error':type(e).__name__,'elapsed_s':round(time.monotonic()-start,2)}),flush=True)
+def main():
+    with requests.Session() as session:
+        results = []
+        for ticker in ('SPY', 'AAPL'):
+            result = probe(session, ticker)
+            results.append(result)
+            print(json.dumps(result, sort_keys=True), flush=True)
+    return 0 if all(r['usable'] for r in results) else 1
 
 
-raise SystemExit(0 if success else 1)
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -1,17 +1,17 @@
-name: Nasdaq Ubuntu 24 read-only control
+name: Nasdaq response-phase diagnostic
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  nasdaq-control:
-    runs-on: ubuntu-24.04
+  nasdaq-phase:
+    runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install matching HTTP client
-        run: python -m pip install requests==2.34.2 urllib3==2.8.1 certifi==2026.11.20
-      - name: Read two ordinary Nasdaq chains
-        run: python nasdaq-timeout-test/control.py
+      - run: python -m pip install requests==2.34.2 urllib3==2.8.1 certifi==2026.11.20
+      - run: python -m unittest discover -s nasdaq-timeout-test -v
+      - name: Check response phase for two option-chain requests
+        run: python nasdaq-timeout-test/phase_probe.py
