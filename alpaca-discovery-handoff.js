@@ -55,6 +55,15 @@ export function buildDiscoveryHandoff(batch,snapshot,discovery,ticker,mode,now=D
     ticker,mode,bar_end:row.bar_end,deadline,complete:discovery.complete===true,offers});
 }
 
+export function discoveryQuoteRequest(batch,snapshot,discovery,ticker,mode,occ,now=Date.now()){
+ const h=buildDiscoveryHandoff(batch,snapshot,discovery,ticker,mode,now);
+ const option=h.offers.find(x=>x.occ_symbol===occ);
+ assert(option,'SELECT_EXACT_DISCOVERED_CONTRACT');
+ return {format:'on-demand-exact-candidate-v1',source:'isolated_test',scan_id:h.scan_id,scan_revision:h.scan_revision,
+   generated_at:h.generated_at,candidates:[{ticker,options:[{contract_id:option.occ_symbol,expiry:option.expiry,
+   side:option.side,strike:option.strike}]}]};
+}
+
 export function reviewDiscoveryHandoff(batch,snapshot,discovery,file,ticker,mode,range,now=Date.now()){
  let offer;
  try{offer=buildDiscoveryHandoff(batch,snapshot,discovery,ticker,mode,now);}
