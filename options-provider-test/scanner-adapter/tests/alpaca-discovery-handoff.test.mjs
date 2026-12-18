@@ -3,7 +3,7 @@ import test from 'node:test';
 import {buildDiscoveryHandoff,reviewDiscoveryHandoff} from '../alpaca-discovery-handoff.js';
 const now=Date.parse('2026-12-17T18:20:15Z'),iso=t=>new Date(t).toISOString(),
  scan_id='test-manual-fixture',generated_at=iso(now-15000),id='22222222-2222-4222-8222-222222222222';
-const batch={scan_id,generated_at,environment:'isolated_test',market_session:'OPEN',scan_revision:'a'.repeat(40),qa_ask_range:{ask_min:0,ask_max:null},
+const batch={scan_id,generated_at,environment:'isolated_test',market_session:'OPEN',scan_revision:'sha256:'+'a'.repeat(64),qa_ask_range:{ask_min:0,ask_max:null},
  session_open_at:'2026-12-17T14:30:00Z',session_close_at:'2026-12-17T21:00:00Z',candidates:[],
  trigger_stops:{rows:[{ticker:'FIX',passed:true,screened:0,published:0}]}};
 const row={ticker:'FIX',setup_qualified:true,direction:'UP',execution_state:'TRIGGERED',bar_end:iso(now-15000),bar_complete:true,price:100,chain_status:'SOURCE_FAILURE'};
@@ -15,7 +15,7 @@ const pack=(observations=[o])=>({format:'robinhood-research-v1',coverage_mode:'o
 
 const ident={occ_symbol:'FIX261218C00101000',ticker:'FIX',expiry:'2026-12-18',side:'call',strike:'101'};
 const discovery=(contracts=[ident],complete=true)=>({format:'alpaca-discovery-only-v1',source:'alpaca_indicative',research_only:true,
-  quote_verification:'robinhood_on_demand_required',complete,contracts});
+  quote_verification:'robinhood_on_demand_required',complete,contracts,scan:{scan_id,generated_at,revision:batch.scan_revision,source_commit:'b'.repeat(40),bar_end:row.bar_end,ticker:'FIX',mode:'week',discovered_at:iso(now-3000)}});
 const check=(opts={})=>reviewDiscoveryHandoff(opts.batch??batch,opts.snapshot??snapshot,opts.d??discovery(),opts.p??pack(),
   'FIX',opts.mode??'week',opts.range??{ask_min:.1,ask_max:1},opts.now??now);
 test('Alpaca identity remains unpriced; exact fresh Robinhood quote drives editable ask filter',()=>{
@@ -24,13 +24,28 @@ test('Alpaca identity remains unpriced; exact fresh Robinhood quote drives edita
  assert.equal(h.offers[0].ask,undefined);
  assert.deepEqual(check(),{status:'REVIEWED',checked:1,priceMatches:1,imported:1});
  assert.equal(check({range:{ask_min:.10,ask_max:.20}}).priceMatches,0);
- assert.equal(check({mode:'today'}).status,'NO_DISCOVERED_MATCH');
+ assert.equal(check({mode:'today'}).status,'DISCOVERY_SCAN_MISMATCH');
 });
 test('rejects provider quote fields, wrong OCC identity and partial coverage',()=>{
  assert.equal(check({d:discovery([{...ident,ask:.25}])}).status,'INVALID_DISCOVERY_IDENTITY');
  assert.equal(check({d:discovery([{...ident,strike:102}])}).status,'INVALID_DISCOVERY_IDENTITY');
  assert.equal(check({d:discovery([ident,ident])}).status,'DUPLICATE_DISCOVERY_IDENTITY');
  assert.equal(check({d:discovery([],false)}).status,'DISCOVERY_COVERAGE_INCOMPLETE');
+});
+test('old, unbound or too-late discovery cannot be replayed on a fresh trigger',()=>{
+ const d=discovery();
+ for(const scan of [undefined,{...d.scan,revision:'b'.repeat(40)},{...d.scan,discovered_at:iso(now+1)},
+   {...d.scan,discovered_at:iso(now-16000)},{...d.scan,bar_end:iso(now-20000)}]){
+  assert.equal(check({d:{...d,scan}}).status,'DISCOVERY_SCAN_MISMATCH');
+ }
+});
+test('same-day puts must match a downward trigger and exact put Greeks',()=>{
+ const down={...row,direction:'DOWN'};
+ const d=discovery([{...ident,expiry:'2026-12-17',side:'put',occ_symbol:'FIX261217P00101000'}]);
+ d.scan.mode='today';
+ const obs={...o,instrument:{...o.instrument,expiration_date:'2026-12-17',type:'put',sellout_datetime:'2026-12-17T20:45:00Z'},quote:{...o.quote,delta:-.4}};
+ assert.equal(check({d,mode:'today',p:pack([obs]),snapshot:{...snapshot,candidates:[down]}}).priceMatches,1);
+ assert.equal(check({d,mode:'today'}).status,'INVALID_DISCOVERY_IDENTITY');
 });
 test('rejects unrelated evidence and keeps existing freshness and quality gates',()=>{
  assert.equal(check({p:pack([{...o,instrument:{...o.instrument,strike_price:'102'}}])}).status,'NOT_DISCOVERED_EXACT_CONTRACT');
@@ -58,6 +73,7 @@ test('test panel binds discovery and stock snapshot before checking local Robinh
  await get('alpaca-discovery-file').onchange();
  assert.match(get('alpaca-discovery-result').textContent,/1 discovery identities loaded/);
  assert.equal(calls.length,2);
+ assert.match(calls[1],new RegExp('/'+'b'.repeat(40)+'/data/'));
  get('manual-fallback-file').files=[{size:100,text:async()=>JSON.stringify(pack())}];
  await get('manual-fallback-file').onchange();
  assert.match(get('manual-fallback-result').textContent,/1 matched the ask range/);
@@ -71,3 +87,4 @@ test('test panel binds discovery and stock snapshot before checking local Robinh
  await get('manual-fallback-file').onchange();
  assert.match(get('manual-fallback-result').textContent,/does not match an Alpaca discovery identity/);
 });
+
