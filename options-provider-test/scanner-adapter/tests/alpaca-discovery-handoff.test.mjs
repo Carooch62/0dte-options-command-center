@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {buildDiscoveryHandoff,reviewDiscoveryHandoff} from '../alpaca-discovery-handoff.js';
+import {buildDiscoveryHandoff,reviewDiscoveryHandoff,discoveryQuoteRequest} from '../alpaca-discovery-handoff.js';
 const now=Date.parse('2026-12-17T18:20:15Z'),iso=t=>new Date(t).toISOString(),
  scan_id='test-manual-fixture',generated_at=iso(now-15000),id='22222222-2222-4222-8222-222222222222';
 const batch={scan_id,generated_at,environment:'isolated_test',market_session:'OPEN',scan_revision:'sha256:'+'a'.repeat(64),qa_ask_range:{ask_min:0,ask_max:null},
@@ -57,13 +57,13 @@ test('rejects unrelated evidence and keeps existing freshness and quality gates'
 
 import {mountOnDemandQuotePanel} from '../on-demand-option-quote-panel.js';
 test('test panel binds discovery and stock snapshot before checking local Robinhood evidence',async()=>{
- const nodes=new Map(),calls=[];
+ const nodes=new Map(),calls=[],downloads=[];let current=now,tick;
  const make=()=>({value:'',textContent:'',disabled:false,replaceChildren(...x){this.value=x[0]?.value||'';}});
  const get=k=>{if(!nodes.has(k))nodes.set(k,make());return nodes.get(k);};
  const b={...batch,format:'candidate-identities-v1',selection_policy:'private-delta-handoff-v2',max_per_ticker:2,
    included_contracts:0,total_contracts:0,qualifying_contracts:0,omitted_contracts:0};
  mountOnDemandQuotePanel({getElementById:get,createElement:make},{hostname:'0dte-options-command-center-test.h69htk56cq.workers.dev',
-  now:()=>now,setInterval:()=>{},download:()=>assert.fail('Unverified discovery must not be exported as a recommendation'),
+  now:()=>current,setInterval:f=>{tick=f;},download:f=>downloads.push(f),
   fetch:async(url,options)=>{assert.equal(options?.body,undefined);calls.push(url);
     return Response.json(calls.length===1?{format:'isolated-quote-packet-v1',revision:b.scan_revision,batch:b,health:b}:snapshot);}
  });
@@ -74,17 +74,68 @@ test('test panel binds discovery and stock snapshot before checking local Robinh
  assert.match(get('alpaca-discovery-result').textContent,/1 discovery identities loaded/);
  assert.equal(calls.length,2);
  assert.match(calls[1],new RegExp('/'+'b'.repeat(40)+'/data/'));
+ assert.equal(get('alpaca-download').disabled,false);
+ get('alpaca-download').onclick();
+ assert.equal(downloads[0].format,'on-demand-exact-candidate-v1');
  get('manual-fallback-file').files=[{size:100,text:async()=>JSON.stringify(pack())}];
  await get('manual-fallback-file').onchange();
  assert.match(get('manual-fallback-result').textContent,/1 matched the ask range/);
  assert.equal(calls.length,2,'no stock fetch in the quote window');
  get('manual-max').value='.20';
  get('manual-max').onchange();
- await get('manual-fallback-file').onchange();
  assert.match(get('manual-fallback-result').textContent,/0 matched the ask range/);
+ get('manual-max').value='1.00';
+ get('manual-max').onchange();
+ assert.match(get('manual-fallback-result').textContent,/1 matched the ask range/);
+ current+=61000;tick();
+ assert.match(get('manual-fallback-result').textContent,/more than 60 seconds old/);
+ assert.equal(calls.length,2,'expiry and filter changes never contact providers');
+ current=now;
  const f=pack([{...o,instrument:{...o.instrument,strike_price:'102'}}]);
  get('manual-fallback-file').files=[{size:100,text:async()=>JSON.stringify(f)}];
  await get('manual-fallback-file').onchange();
  assert.match(get('manual-fallback-result').textContent,/does not match an Alpaca discovery identity/);
 });
 
+
+test('downloaded request contains only the selected listed identity and its scan context',()=>{
+ const f=discoveryQuoteRequest(batch,snapshot,discovery(),'FIX','week',ident.occ_symbol,now);
+ assert.equal(f.scan_id,scan_id);
+ assert.deepEqual(f.candidates,[{ticker:'FIX',options:[{contract_id:ident.occ_symbol,
+   expiry:ident.expiry,side:'call',strike:101}]}]);
+ assert.throws(()=>discoveryQuoteRequest(batch,snapshot,discovery(),'FIX','week','UNRELATED',now),/SELECT_EXACT/);
+});
+
+import {reviewDiscoveredPool} from '../alpaca-reviewed-pool.js';
+test('research pool abstains on incomplete evidence and reuses the existing quote quality/price limits',()=>{
+ const ready={...snapshot,candidates:[{...row,qualification_reasons:[],
+  qualification_checks:{current_session_data:true,direction_confirmed:true,catalyst_confirmed:true,momentum_confirmed:true}}]};
+ const fig=(d=discovery(),f=pack(),ask_max=1,t=now)=>reviewDiscoveredPool(batch,ready,d,f,'FIX','week',{ask_min:.10,ask_max},t);
+ assert.equal(fig(discovery([ident],false)).status,'DISCOVERY_INCOMPLETE');
+ assert.equal(fig(discovery([ident,{...ident,strike:'102',occ_symbol:'FIX261218C00102000'}])).status,'QUOTE_COVERAGE_INCOMPLETE');
+ assert.equal(fig(discovery(),pack(),.20).status,'NO_CONTRACT_PASSED');
+ const premium=pack([{...o,quote:{...o.quote,bid_price:.85,ask_price:.86}}]);
+ assert.equal(fig(discovery(),premium,.99).status,'RESEARCH_LEADER');
+ assert.equal(fig(discovery(),premium,.85).status,'NO_CONTRACT_PASSED');
+ assert.equal(fig(discovery(),pack([{...o,quote:{...o.quote,delta:.70}}])).status,'NO_CONTRACT_PASSED');
+ assert.equal(fig(discovery(),pack(),1,now+61000).status,'QUOTE_COVERAGE_INCOMPLETE');
+ const leader=fig();
+ assert.equal(leader.status,'RESEARCH_LEADER');
+ assert.equal(leader.researchLeader.occ_symbol,ident.occ_symbol);
+ assert.equal(leader.strict_capture_ready,false);
+ assert.equal(leader.eligibility_effect,'NONE');
+});
+
+test('the complete research cohort ranks only the selected ticker and rejects duplicate or stale sibling evidence',()=>{
+ const sibling={...ident,occ_symbol:'FIX261218C00102000',strike:'102'};
+ const id2='33333333-3333-4333-8333-333333333333';
+ const o2={...o,instrument:{...o.instrument,id:id2,strike_price:'102'},quote:{...o.quote,instrument_id:id2,bid_price:.39,ask_price:.40,delta:.41}};
+ const ready={...snapshot,candidates:[{...row,qualification_reasons:[],
+  qualification_checks:{current_session_data:true,direction_confirmed:true,catalyst_confirmed:true,acceleration_confirmed:true}}, {...row,ticker:'ELSE'}]};
+ const f=os=>reviewDiscoveredPool(batch,ready,discovery([ident,sibling]),pack(os),'FIX','week',{ask_min:.10,ask_max:1},now);
+ const lessCentral={...o,quote:{...o.quote,delta:.46}};
+ assert.equal(f([lessCentral,o2]).researchLeader.occ_symbol,sibling.occ_symbol);
+ assert.equal(f([lessCentral,o2,o2]).status,'QUOTE_MISMATCH');
+ assert.equal(f([lessCentral,{...o2,quote:{...o2.quote,updated_at:iso(now-61000)}}]).researchLeader,null);
+ assert.equal(f([lessCentral,{...o2,instrument:{...o2.instrument,chain_symbol:'ELSE'}}]).status,'QUOTE_MISMATCH');
+});
