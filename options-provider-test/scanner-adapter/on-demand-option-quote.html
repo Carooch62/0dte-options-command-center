@@ -49,6 +49,8 @@ p,li{line-height:1.5} #details{overflow-wrap:anywhere} [hidden]{display:none!imp
 <label for="manual-max">Maximum ask</label><input id="manual-max" type="number" min="0" step=".01" value="1.00">
 <label for="alpaca-discovery-file">Optional: import Alpaca discovery identities first</label><input id="alpaca-discovery-file" type="file" accept=".json,application/json" disabled><p id="alpaca-discovery-result" role="status">This file is used locally and contains identities only.</p>
 <ul id="alpaca-identity-rows" aria-label="Discovered contracts, not verified"></ul>
+<label for="alpaca-exact">Exact discovered contract</label><select id="alpaca-exact"></select>
+<button id="alpaca-download" type="button" disabled>Download exact lookup request</button>
 <label for="manual-fallback-file">Import fallback quote-only JSON</label><input id="manual-fallback-file" type="file" accept=".json,application/json" disabled>
 <p id="manual-fallback-result" role="status">Select a fresh test scan and import a private quote-only file.</p>
 </section></div>
