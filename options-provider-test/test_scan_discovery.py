@@ -32,6 +32,20 @@ class BindTest(unittest.TestCase):
         b["candidates"][0]["setup_qualified"]=False
         with self.assertRaises(ValueError):
             build(a,b,REV,COMMIT,"FIX","week",lambda *args:self.fail(),lambda:NOW)
+    def test_far_strikes_do_not_consume_nearby_budget(self):
+        a,b=sample()
+        def fetch(*args):
+            rows={f"FIX261218P{strike*1000:08d}":{} for strike in range(20,90)}
+            rows["FIX261218P00100000"]={}
+            return {"snapshots":rows}
+        x=build(a,b,REV,COMMIT,"FIX","today",fetch,lambda:NOW)
+        self.assertTrue(x["complete"])
+        self.assertEqual(x["identified"],1)
+    def test_unfinished_pages_never_claim_complete(self):
+        a,b=sample()
+        i=iter(range(4))
+        x=build(a,b,REV,COMMIT,"FIX","today",lambda *args:{"snapshots":{},"next_page_token":str(next(i))},lambda:NOW)
+        self.assertFalse(x["complete"])
     def test_expiration_mid_request_refused(self):
         a,b=sample()
         times=iter([NOW,NOW,NOW+timedelta(minutes=8)])
