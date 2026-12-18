@@ -33,7 +33,7 @@ def request_json(url, *, timeout=8, **kwargs):
     if not hasattr(HTTP_CLIENT, 'session'):
         HTTP_CLIENT.session = requests.Session()
     session = HTTP_CLIENT.session
-    for attempt in range(3):
+    for attempt in range(1):
         try:
             # Keep sockets warm without carrying provider cookies between requests.
             session.cookies.clear()
@@ -42,7 +42,7 @@ def request_json(url, *, timeout=8, **kwargs):
             return r.json()
         except (requests.RequestException, ValueError) as exc:
             code = getattr(getattr(exc, 'response', None), 'status_code', None)
-            if attempt == 2 or (code is not None and code != 429 and code < 500):
+            if attempt == 0 or (code is not None and code != 429 and code < 500):
                 raise
             time.sleep(min(2, .3 * 2 ** attempt + random.uniform(0, .2)))
 
