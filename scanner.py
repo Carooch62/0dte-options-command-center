@@ -390,7 +390,7 @@ def parse_nasdaq_rows(rows, today, max_days=0):
 def nasdaq_options(t):
     today = datetime.now(ET).date()
     data = request_json(f'https://api.nasdaq.com/api/quote/{t}/option-chain',
-                        params={'assetclass':'etf' if t in CORE_TICKERS else 'stocks','limit':'1000'},
+                        params={'assetclass':'etf' if t in NASDAQ_ETF_TICKERS else 'stocks','limit':'1000'},
                         headers={**HEADERS,'Referer':'https://www.nasdaq.com/'})
     rows = ((data.get('data') or {}).get('table') or {}).get('rows')
     if not isinstance(rows,list) or not rows: raise ValueError('empty Nasdaq chain')
@@ -463,6 +463,8 @@ def enrich_options(x, result):
              options_quality='FULL_GREEKS' if any(o.get('greeks_verified') for o in zero) else 'CHAIN_ONLY' if zero else 'NONE')
 
 CORE_TICKERS=('SPY','QQQ','IWM','SMH','GLD','XLF')
+# Nasdaq request routing is separate from core-universe membership and priority.
+NASDAQ_ETF_TICKERS=frozenset((*CORE_TICKERS,'XLK','XLU'))
 
 def discover_tickers():
     def one(screen):
