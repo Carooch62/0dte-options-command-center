@@ -37,6 +37,21 @@ class PublicQuotePreflightTests(unittest.TestCase):
         self.assertNotIn("MOCK", str(r))
         self.assertNotIn("SYNTHETIC", str(r))
 
+    def test_pending_delta_is_manual_only_and_requires_explicit_metadata(self):
+        b, h = self.valid()
+        b.update(selection_policy="private-delta-handoff-v2", pending_broker_delta_contracts=1)
+        option = b["candidates"][0]["options"][0]
+        option["scanner_delta_status"] = "AWAITING_BROKER_DELTA"
+        r = preflight(b,h,self.NOW)
+        self.assertEqual(r["result"], "READY_FOR_MANUAL_PRIVATE_CHECK")
+        self.assertEqual(r["selected_pending_broker_delta_count"], 1)
+        self.assertFalse(r["provider_greeks_verified"])
+        self.assertFalse(r["live_trading_ready"])
+        b["pending_broker_delta_contracts"] = 0
+        self.assertIn("BATCH_PENDING_DELTA_METADATA_INVALID", preflight(b,h,self.NOW)["blockers"])
+        del option["scanner_delta_status"]
+        self.assertIn("BATCH_CONTRACT_IDENTITY_OR_COVERAGE_INVALID", preflight(b,h,self.NOW)["blockers"])
+
     def test_current_after_hours_snapshot_is_rejected(self):
         r = self.check(lambda b,h: b.update(market_session="AFTER HOURS"))
         self.assertIn("BATCH_NOT_OPEN_SESSION", r["blockers"])
