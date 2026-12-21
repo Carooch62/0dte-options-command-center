@@ -235,6 +235,45 @@ Follow-up release: [PR150](https://github.com/Carooch62/0dte-options-command-cen
   succeeded at 16:05:53 ET. This does not prove chain recovery, closing-bar
   collection, or a Worker deployment.
 
+## December 21 closing-review follow-up
+
+- **A06 — no on-time archive verified.** Neither `main` nor
+  `test/post-20261119` had the December 21 dated file at 17:12 ET; exact
+  16:00 ET final-bar counts are unavailable, not zero. The
+  [isolated run](https://github.com/Carooch62/0dte-options-command-center/actions/runs/50900046303)
+  was created at 16:11:18 ET, its job started at 16:11:25 ET, and the
+  collector returned `OUTSIDE_CLOSING_CAPTURE_WINDOW` at 16:11:43 ET.
+  It finished green but published no archive. The run was created before
+  the 16:20–17:05 ET gate; queue delay does not explain this early skip.
+  No production capture run was found in the checked 16:00–17:12 ET
+  Actions listing. Leave bounded recovery intact; do not dispatch a retry.
+  Proposed test-only follow-up: regress early invocation, valid on-time
+  invocation and late recovery against actual collector clocks. Keep
+  retry-parity work separate (offline candidate only; no PR CI or deployment).
+- **Prior recovery.** December 14 was already recorded: rechecked 203/203
+  production and 199/199 isolated bars with exact 16:00 ET ends. December 18
+  subsequently recovered 199/199 production and 195/195 isolated exact
+  closing stock bars. Neither recovery provides pre-entry option evidence.
+- **A01/A05 — staging still stale.** The
+  [December 21 staging run](https://github.com/Carooch62/0dte-options-command-center/actions/runs/50905320007)
+  skipped collection and publish. Latest retained OPEN collection receipt
+  remains December 3 13:39:23 ET, with 197/201 stock rows. Latest health
+  remains December 18 13:10:08 ET FAILED at option expansion; do not replace
+  the last packet with a green skip or a failure receipt.
+- **A18/U04 — option evidence remains unavailable.** The
+  [15:57 ET production scan](https://github.com/Carooch62/0dte-options-command-center/actions/runs/50897275634)
+  validated and published but all 16 attempted chains were source failures;
+  58 selected chains never started. This is not a verified no-match result.
+  Reuse the separate CI-tested, unreleased [PR221](https://github.com/Carooch62/0dte-options-command-center/pull/221)
+  wording work. Prioritize proving a fresh isolated chain-to-display path,
+  then prospectively retain exact displayed contract, rank, build, and
+  timestamped ask. Exact owner-authorized quotes and renewal remain separate
+  gates; private 5/10/15 checkpoints are not public 5/15/30 outcomes.
+- **Website publication.** The latest checked
+  [Pages run](https://github.com/Carooch62/0dte-options-command-center/actions/runs/50897713595)
+  completed successfully at 16:05:01 ET. That proves Pages publication,
+  not option-feed recovery or a new Worker deployment.
+
 ## November 20 dashboard/scanner quality follow-up — review pending
 
 The checked public snapshot `816d0728-5008-4080-aee3-2e7423cfc768` received
