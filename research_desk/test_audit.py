@@ -116,3 +116,19 @@ class AuditTests(unittest.TestCase):
             }
         self.save()
         self.assertEqual(audit(self.src)["complete_within_60s"], 1)
+
+    def test_scanner_contract_identity(self):
+        for suffix in ("50", "50.0", "50.000"):
+            key = f"XYZ:2026-11-06:call:{suffix}"
+            row = dict(self.row, contract_id=key)
+            entries, _ = parse(json.dumps([row]))
+            self.assertEqual(entries[0][1], key)
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                parse(json.dumps([self.row, row]))
+
+    def test_scanner_identity_mismatch(self):
+        for wrong in ("OTHER:2026-11-06:call:50", "XYZ:2026-11-07:call:50",
+                      "XYZ:2026-11-06:put:50", "XYZ:2026-11-06:call:50.001",
+                      "XYZ:2026-11-06:call:5e1", "2026-11-06:call:50"):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "contract fields"):
+                parse(json.dumps([dict(self.row, contract_id=wrong)]))

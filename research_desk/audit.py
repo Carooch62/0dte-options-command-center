@@ -4,8 +4,10 @@ import hashlib
 import json
 import math
 import os
+import re
 import tempfile
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -54,8 +56,15 @@ def observation(row):
     mills = round(strike * 1000)
     if strike <= 0 or abs(strike * 1000 - mills) > 1e-6:
         raise ValueError("invalid strike")
-    if key[1] != f"{ticker}{expiry:%y%m%d}{side}{mills:08d}":
-        raise ValueError("contract fields disagree")
+    occ_id = f"{ticker}{expiry:%y%m%d}{side}{mills:08d}"
+    if key[1] != occ_id:
+        # Nasdaq uses the scanner's ticker:date:side:strike key. Keep the
+        # original provider ID and require all four fields to match exactly.
+        parts = key[1].split(":")
+        if (len(parts) != 4 or parts[:3] != [ticker, expiry.isoformat(), row["side"]]
+                or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", parts[3])
+                or Decimal(parts[3]) != Decimal(str(strike))):
+            raise ValueError("contract fields disagree")
     bid, ask = number(row["entry_bid"]), number(row["entry_ask"])
     if not 0 < bid <= ask:
         raise ValueError("invalid entry book")
@@ -106,10 +115,13 @@ def parse(raw):
             entry, marks = observation(row)
         except (KeyError, TypeError, AttributeError, ValueError, OverflowError) as exc:
             raise ValueError(f"invalid observation at index {index}: {exc}") from exc
-        instant = entry[1], entry[3]
-        if entry[:2] in seen or instant in instants:
+        # A different vendor spelling does not constitute another event.
+        terms = entry[4:8]
+        instant = terms, entry[3]
+        key = entry[0], terms
+        if key in seen or instant in instants:
             raise ValueError(f"duplicate observation at index {index}")
-        seen.add(entry[:2])
+        seen.add(key)
         instants.add(instant)
         entries.append(entry)
         outcomes.extend(marks)
