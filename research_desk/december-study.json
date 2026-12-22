@@ -1,0 +1,117 @@
+{
+  "version": "afternoon-direction-v1",
+  "source_commit": "c1ff4e13218610b4d0cd5f8920541a6e965511b1",
+  "development": [
+    {
+      "day": "2026-12-01",
+      "scans": [
+        "scheduled-5987160",
+        "scheduled-5987162",
+        "scheduled-5987165"
+      ]
+    },
+    {
+      "day": "2026-12-02",
+      "scans": [
+        "scheduled-5987448",
+        "scheduled-5987450",
+        "scheduled-5987453"
+      ]
+    },
+    {
+      "day": "2026-12-03",
+      "scans": [
+        "scheduled-5987736",
+        "scheduled-5987738",
+        "scheduled-5987741"
+      ]
+    },
+    {
+      "day": "2026-12-04",
+      "scans": [
+        "scheduled-5988024",
+        "scheduled-5988026",
+        "scheduled-5988029"
+      ]
+    },
+    {
+      "day": "2026-12-07",
+      "scans": [
+        "scheduled-5988888",
+        "scheduled-5988890",
+        "scheduled-5988893"
+      ]
+    },
+    {
+      "day": "2026-12-08",
+      "scans": [
+        "scheduled-5989176",
+        "scheduled-5989178",
+        "scheduled-5989181"
+      ]
+    },
+    {
+      "day": "2026-12-09",
+      "scans": [
+        "scheduled-5989464",
+        "scheduled-5989466",
+        "scheduled-5989469"
+      ]
+    },
+    {
+      "day": "2026-12-10",
+      "scans": [
+        "scheduled-5989752",
+        "scheduled-5989754",
+        "scheduled-5989757"
+      ]
+    }
+  ],
+  "gap": [
+    {
+      "day": "2026-12-11"
+    }
+  ],
+  "validation": [
+    {
+      "day": "2026-12-14",
+      "scans": [
+        "scheduled-5990904",
+        "scheduled-5990906",
+        "scheduled-5990909"
+      ]
+    },
+    {
+      "day": "2026-12-15",
+      "scans": [
+        "scheduled-5991192",
+        "scheduled-5991194",
+        "scheduled-5991197"
+      ]
+    },
+    {
+      "day": "2026-12-16",
+      "scans": [
+        "scheduled-5991480",
+        "scheduled-5991482",
+        "scheduled-5991485"
+      ]
+    },
+    {
+      "day": "2026-12-17",
+      "scans": [
+        "scheduled-5991768",
+        "scheduled-5991770",
+        "scheduled-5991773"
+      ]
+    },
+    {
+      "day": "2026-12-18",
+      "scans": [
+        "scheduled-5992056",
+        "scheduled-5992058",
+        "scheduled-5992061"
+      ]
+    }
+  ]
+}

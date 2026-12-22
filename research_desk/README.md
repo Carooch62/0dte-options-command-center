@@ -2,6 +2,16 @@
 
 This isolated module reads public scanner files offline. It checks coverage, reconciles historical snapshots, compares stock movement across time windows and simulates paper outcomes when evidence permits. It cannot connect to a brokerage, submit orders, change scanner scores or send notifications.
 
+## Strategy generator and backtest
+
+[Read the December strategy study](strategy-study.md) for the rules, results and limits. Run the following command from the repository root after installing the isolated requirements below.
+
+```sh
+python -m research_desk.strategies data/archive --options-data data --paper-costs 3500 10 100
+```
+
+The command generates the rules, tests them, locks one challenger before reading later outcomes, evaluates both periods and prints the full JSON record. Options use a separate evidence check. Omit both optional arguments for stock-only analysis. No orders, deployments or scheduled jobs are created.
+
 ## Daily report
 
 After the setup below, run `python -m research_desk.daily data --date 2026-12-21` for the [December 21 snapshot](https://github.com/Carooch62/0dte-options-command-center/tree/c1ff4e13218610b4d0cd5f8920541a6e965511b1/data). For another session, use its matching data directory and New York date. A date mismatch stops the report. This command prints JSON locally on demand. The scanner's current session, the historical option sample and the stock-only comparisons are separate.
