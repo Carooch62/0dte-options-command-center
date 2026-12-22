@@ -75,7 +75,9 @@ test('test panel binds discovery and stock snapshot before checking local Robinh
  assert.equal(calls.length,2);
  assert.match(calls[1],new RegExp('/'+'b'.repeat(40)+'/data/'));
  assert.equal(get('alpaca-download').disabled,false);
+ current=now-2500; // Download after discovery, before the quote receipt.
  get('alpaca-download').onclick();
+ current=now;
  assert.equal(downloads[0].format,'on-demand-exact-candidate-v1');
  get('manual-fallback-file').files=[{size:100,text:async()=>JSON.stringify(pack())}];
  await get('manual-fallback-file').onchange();
@@ -94,7 +96,7 @@ test('test panel binds discovery and stock snapshot before checking local Robinh
  const f=pack([{...o,instrument:{...o.instrument,strike_price:'102'}}]);
  get('manual-fallback-file').files=[{size:100,text:async()=>JSON.stringify(f)}];
  await get('manual-fallback-file').onchange();
- assert.match(get('manual-fallback-result').textContent,/does not match an Alpaca discovery identity/);
+ assert.match(get('manual-fallback-result').textContent,/does not match the downloaded request/);
 });
 
 

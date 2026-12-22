@@ -28,7 +28,7 @@ export function mountOnDemandQuotePanel(doc,env){
  const manual=el('manual-fallback-file');
  const alpaca=el('alpaca-discovery-file');
  let discovery=null,pinnedStock=null,requestedDiscovery=false,manualToken=0,localEvidence=null;
- let reviewLocal=()=>{};
+ let request=null,reviewLocal=()=>{};
  const load=isolatedPacketLoader(async path=>{
   const reply=await env.fetch(path,{cache:'no-store',signal:AbortSignal.timeout(12000)});
   if(!reply.ok)throw Error('No current isolated regular-session scan is available.');
@@ -74,7 +74,8 @@ export function mountOnDemandQuotePanel(doc,env){
     now>stockBarDeadline(batch,pinnedStock?.candidates?.find(x=>x.ticker===el('manual-symbol').value.trim().toUpperCase())?.bar_end)
     ||!el('alpaca-exact')?.value;
   if(localEvidence)reviewLocal(localEvidence);
-  if(manual)manual.disabled=!canReview||(requestedDiscovery&&!discovery);
+  if(manual)manual.disabled=!canReview||(requestedDiscovery&&(!request||discoveryDownload?.disabled||
+    request.occ!==el('alpaca-exact')?.value));
   txt('result',labels[res.status]);
   el('details').hidden=!res.quote&&!res.reasons;
   txt('clocks',res.quote?`Provider time ${res.quote.observed_at}; receipt ${res.quote.received_at}. Delta group: ${res.quote.delta_check}. A separate Greek timestamp is not supplied.`:
@@ -125,23 +126,37 @@ export function mountOnDemandQuotePanel(doc,env){
   const filters=()=>({symbol:el('manual-symbol').value.trim().toUpperCase(),mode:el('manual-expiry').value,
     range:{ask_min:el('manual-min').value,ask_max:el('manual-max').value}});
   const reset=()=>{manualToken++;localEvidence=null;manual.value='';txt('manual-fallback-result','Select a fresh test scan and import a private quote-only file.');};
-  const clearDiscovery=()=>{reset(); if(el('alpaca-identity-rows'))el('alpaca-identity-rows').replaceChildren();discovery=null;pinnedStock=null;requestedDiscovery=false;
+  const clearDiscovery=()=>{request=null;reset(); if(el('alpaca-identity-rows'))el('alpaca-identity-rows').replaceChildren();discovery=null;pinnedStock=null;requestedDiscovery=false;
     if(el('alpaca-exact'))el('alpaca-exact').replaceChildren();
-    if(alpaca){alpaca.value='';txt('alpaca-discovery-result','Optional: load Alpaca identities before requesting the exact Robinhood quote.');}render();};
+    if(alpaca){alpaca.value='';txt('alpaca-discovery-result','For deferred scans, load Alpaca identities first.');}render();};
   const launch=btn.onclick;btn.onclick=async()=>{clearDiscovery();await launch();};
   for(const id of ['manual-symbol','manual-expiry'])el(id).onchange=clearDiscovery;
   for(const id of ['manual-min','manual-max'])el(id).onchange=()=>{if(localEvidence)render();else reset();};
   const exactSelection=el('alpaca-exact'),exactDownload=el('alpaca-download');
-  if(exactSelection)exactSelection.onchange=render;
+  const resetRequest=()=>{
+   request=null;reset();
+   txt('manual-fallback-result','Download the selected contract request before importing one Robinhood quote.');
+   render();
+  };
+  if(exactSelection)exactSelection.onchange=resetRequest;
   if(exactDownload)exactDownload.onclick=()=>{
-   const c=filters();
-   try{env.download(discoveryQuoteRequest(batch,pinnedStock,discovery,c.symbol,c.mode,exactSelection.value,env.now()));}
+   resetRequest();
+   const c=filters(),at=env.now(),occ=exactSelection.value;
+   try{
+    const file=discoveryQuoteRequest(batch,pinnedStock,discovery,c.symbol,c.mode,occ,at);
+    const option=file.candidates[0].options[0];
+    env.download(file);
+    request={at,occ,ticker:c.symbol,mode:c.mode,option};
+    txt('manual-fallback-result','Import one fresh Robinhood quote for '+occ+'.');
+    render();
+   }
    catch{txt('manual-fallback-result','Select an exact contract on a fresh test scan.');}
   };
   if(alpaca)alpaca.onchange=async()=>{
    const local=alpaca.files?.[0],version=++manualToken,current=batch;
    if(!local)return;
-   requestedDiscovery=true;discovery=null;pinnedStock=null;localEvidence=null;manual.value='';if(exactSelection)exactSelection.replaceChildren();if(el('alpaca-identity-rows'))el('alpaca-identity-rows').replaceChildren();render();
+   request=null;requestedDiscovery=true;discovery=null;pinnedStock=null;localEvidence=null;manual.value='';if(exactSelection)exactSelection.replaceChildren();if(el('alpaca-identity-rows'))el('alpaca-identity-rows').replaceChildren();render();
+   txt('manual-fallback-result','Checking the discovery file against the stock scan…');
    try{
     if(local.size>100000)throw Error();
     const candidate=JSON.parse(await local.text()),choice=filters();
@@ -161,18 +176,41 @@ export function mountOnDemandQuotePanel(doc,env){
     if(identityRows)identityRows.replaceChildren(...h.offers.map(o=>{
      const li=doc.createElement('li');li.textContent=o.ticker+' · '+o.expiry+' · '+o.side.toUpperCase()+' $'+o.strike;return li;
     }));
-    txt('alpaca-discovery-result',h.offers.length+' discovery identities loaded. Fetch the exact Robinhood quote on demand; Alpaca prices are not used.');
+    txt('alpaca-discovery-result',h.offers.length+' discovery identities loaded. Select a contract and download its request.');
+    txt('manual-fallback-result','Download the request before fetching the exact Robinhood quote.');
    }catch{
     if(version===manualToken)txt('alpaca-discovery-result','Could not match the discovery identities to a fresh qualifying test trigger.');
-   }finally{if(version===manualToken)render();}
+   }finally{if(version===manualToken){
+    if(!discovery)txt('manual-fallback-result','Load a matching discovery file before importing quotes.');
+    render();
+   }}
   };
-  reviewLocal=({file,stock,current})=>{
+  reviewLocal=({file,stock,current,importedAt})=>{
    if(current!==batch||!file)return;
     const choice=filters();
-    const r=discovery?reviewDiscoveryHandoff(current,stock,discovery,file,choice.symbol,choice.mode,choice.range,env.now()):
-      reviewManualFallback(current,stock,file,choice.symbol,choice.mode,choice.range,env.now());
     let accepted=null;
     try{accepted=acceptOnDemandQuotePack(file);}catch{}
+    // The separate research pool can review many contracts. This picker requests only one.
+    if(discovery){
+     if(!request||request.occ!==exactSelection.value||request.ticker!==choice.symbol||request.mode!==choice.mode){
+      txt('manual-fallback-result','Download the selected contract request first.');return;
+     }
+     if(accepted?.observations.length!==1){
+      txt('manual-fallback-result','Import exactly one observation in a quote-only file.');return;
+     }
+     const obs=accepted.observations[0],i=obs.instrument,opt=request.option;
+     if(obs.scan_id!==current.scan_id||i.chain_symbol!==request.ticker||i.expiration_date!==opt.expiry||
+       i.type!==opt.side||!['number','string'].includes(typeof i.strike_price)||Number(i.strike_price)!==opt.strike){
+      txt('manual-fallback-result','That quote does not match the downloaded request for '+request.occ+'.');return;
+     }
+     if(Date.parse(obs.received_at)<request.at||Date.parse(obs.received_at)>importedAt){
+      txt('manual-fallback-result','Fetch a new quote after downloading the request.');return;
+     }
+    }else if(stock?.option_route==='ALPACA_ON_DEMAND'){
+     txt('manual-fallback-result','Load Alpaca identities and download an exact request for this scan first.');return;
+    }
+    const r=discovery?reviewDiscoveryHandoff(current,stock,discovery,file,choice.symbol,choice.mode,choice.range,env.now()):
+      reviewManualFallback(current,stock,file,choice.symbol,choice.mode,choice.range,env.now());
     if(r.status==='REVIEWED'&&accepted?.observations?.length &&
        accepted.observations.every(o=>Number.isFinite(Date.parse(o.quote.updated_at))&&
           env.now()-Date.parse(o.quote.updated_at)>60000)){
@@ -187,15 +225,17 @@ export function mountOnDemandQuotePanel(doc,env){
    const selection=manual.files?.[0],version=++manualToken,current=batch;
    if(!selection)return;
    localEvidence=null;
+   const importedAt=env.now();
+   txt('manual-fallback-result','Checking the imported quote file…');
    try{
     if(selection.size>1000000)throw Error();
     const file=JSON.parse(await selection.text());
     // Only the public, isolated stock snapshot is fetched. The file never leaves this tab.
     // For Alpaca, bind the stock snapshot before the short Robinhood quote window starts.
-    if(requestedDiscovery&&!discovery)return;
+    if(requestedDiscovery&&!discovery){txt('manual-fallback-result','Load a matching discovery file first.');return;}
     const stock=discovery?pinnedStock:await stockSnapshot();
     if(version!==manualToken||current!==batch)return;
-    localEvidence={file,stock,current};
+    localEvidence={file,stock,current,importedAt};
     reviewLocal(localEvidence);
    }catch{if(version===manualToken)txt('manual-fallback-result','Could not check this file against the latest isolated scan.');}
   };
@@ -209,4 +249,3 @@ if(typeof window!=='undefined')mountOnDemandQuotePanel(document,{
  download(file){const url=URL.createObjectURL(new Blob([JSON.stringify(file,null,2)],{type:'application/json'}));
   const a=document.createElement('a');a.href=url;a.download='isolated-exact-contract.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 });
-
