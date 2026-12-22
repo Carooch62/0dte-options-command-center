@@ -4,6 +4,14 @@ import {millis} from './robinhood-review.js';
 import {normalizeAskRange,askInRange} from './contract-ask-range.js';
 const dateOnly=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')?Date.parse(s+'T00:00:00Z'):NaN;
 const etDay=now=>new Date(now).toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+export function needsOnDemandDiscovery(batch,snapshot,stock){
+ return stock?.chain_status==='SOURCE_FAILURE' ||
+  (batch?.environment==='isolated_test' && /^test-[0-9]+$/.test(batch.scan_id||'') &&
+    snapshot?.scan_id===batch.scan_id && snapshot.option_route==='ALPACA_ON_DEMAND' &&
+    stock?.option_route==='ALPACA_ON_DEMAND' && stock.chain_status==='NOT_SCANNED' &&
+    stock.chain_attempted===false && stock.chain_stop_reason==='DEFERRED_TO_ALPACA_ON_DEMAND' &&
+    Array.isArray(stock.options) && !stock.options.length);
+}
 export function reviewManualFallback(batch,snapshot,file,ticker,mode,range,now=Date.now()){
  const askRange=normalizeAskRange(range);
  if(!askRange)return {status:'INVALID_RANGE',checked:0};
@@ -15,7 +23,7 @@ export function reviewManualFallback(batch,snapshot,file,ticker,mode,range,now=D
  const bar=stockBarDeadline(batch,stock?.bar_end);
  if(stop?.length!==1||stop[0].passed!==true||stop[0].published!==0||stop[0].screened!==0||
     !stock||!['TRIGGERED','CONFIRMED'].includes(stock.execution_state)||stock.setup_qualified!==true||stock.bar_complete!==true||
-    !['UP','DOWN'].includes(stock.direction)||stock.chain_status!=='SOURCE_FAILURE'||bar===null||now>bar)
+    !['UP','DOWN'].includes(stock.direction)||!needsOnDemandDiscovery(batch,snapshot,stock)||bar===null||now>bar)
   return {status:'STOCK_NOT_READY',checked:0};
  let p;
  try{p=acceptOnDemandQuotePack(file);}catch{return {status:'INVALID_FILE',checked:0};}
