@@ -2,6 +2,10 @@
 
 This isolated module reads public scanner files offline. It checks coverage, reconciles historical snapshots, compares stock movement across time windows and simulates paper outcomes when evidence permits. It cannot connect to a brokerage, submit orders, change scanner scores or send notifications.
 
+## Expanded generator and morning briefing
+
+[November results and reproduction steps](november-results.md) cover sixteen rule combinations and an independent date range. Run `python -m research_desk.briefing data --date YYYY-MM-DD` with the matching completed session date for a concise coverage and stock summary. The original generator remains the default for the December plan.
+
 ## Strategy generator and backtest
 
 [Read the December strategy study](strategy-study.md) for the rules, results and limits. Run the following command from the repository root after installing the isolated requirements below.

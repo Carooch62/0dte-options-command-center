@@ -15,16 +15,20 @@ from research_desk.audit import NY, label, number, timestamp, unique_object
 
 VERSION = "afternoon-direction-v1"
 FEATURES = ("catalyst", "trend", "volume")
+EXPANDED = "afternoon-direction-v2"
 COST_BPS = 10
 STRESS_BPS = 20
 MINUTES = (0, 10, 25)
 DEFAULT_PLAN = Path(__file__).with_name("december-study.json")
 
 
-def generate():
+def generate(version=VERSION):
     """Make every conjunction once, including the no-extra-filter control."""
-    return {"&".join(group) or "baseline": group for size in range(len(FEATURES) + 1)
-            for group in combinations(FEATURES, size)}
+    if version not in (VERSION, EXPANDED):
+        raise ValueError("unrecognized rule set")
+    features = FEATURES if version == VERSION else FEATURES + ("continuation",)
+    return {"&".join(group) or "baseline": group for size in range(len(features) + 1)
+            for group in combinations(features, size)}
 
 
 def anchor(day, minute):
@@ -74,8 +78,21 @@ def read_scan(root, day, minute, scan_id):
     return rows, ready, hashlib.sha256(raw).hexdigest()
 
 
-def flags(row, ready):
+def continuation(row):
+    """Match 5- and 15-minute momentum and the side of session VWAP."""
+    fields = ("price", "vwap", "move_5m", "recent_move")
+    if row.get("direction") not in ("UP", "DOWN") or any(row.get(k) is None for k in fields):
+        return False
+    price, vwap, short, recent = (number(row[k]) for k in fields)
+    sign = 1 if row["direction"] == "UP" else -1
+    return (price > 0 and vwap > 0 and sign * (price - vwap) > 0
+            and sign * short > 0 and sign * recent > 0)
+
+
+def flags(row, ready, expanded=False):
     result = set()
+    if expanded and continuation(row):
+        result.add("continuation")
     if (row.get("qualification_checks") or {}).get("catalyst_confirmed") is True:
         result.add("catalyst")
     trend = row.get("trend_context") or {}
@@ -94,6 +111,7 @@ def select(rows, day, ready, rules):
     """Only the decision packet is available to the selector."""
     if not anchor(day, 0) <= ready < anchor(day, 10):
         raise ValueError("decision not ready before entry")
+    expanded = any("continuation" in required for required in rules.values())
     eligible = []
     for ticker, row in rows.items():
         if not matches_bar(row, anchor(day, 0)) or row.get("direction") not in ("UP", "DOWN"):
@@ -101,7 +119,7 @@ def select(rows, day, ready, rules):
         rank = row.get("rank")
         if type(rank) is not int or rank < 1:
             continue
-        eligible.append((rank, ticker, row["direction"], flags(row, ready)))
+        eligible.append((rank, ticker, row["direction"], flags(row, ready, expanded)))
     eligible.sort(key=lambda item: item[:2])
     if not eligible:
         raise ValueError("no valid benchmark on " + day.isoformat())
@@ -178,13 +196,13 @@ def review(scores, candidate):
 
 def run(root, plan):
     dev, gap, later = (plan[k] for k in ("development", "gap", "validation"))
-    if plan["version"] != VERSION or len(dev) < 8 or not gap or len(later) < 5:
+    if plan["version"] not in (VERSION, EXPANDED) or len(dev) < 8 or not gap or len(later) < 5:
         raise ValueError("invalid protocol or insufficient sessions")
     days = [date.fromisoformat(s["day"]) for s in dev + gap + later]
     ids = [key for s in dev + later for key in s["scans"]]
     if days != sorted(set(days)) or len(set(ids)) != len(ids):
         raise ValueError("overlapping or unordered sessions")
-    rules = generate()
+    rules = generate(plan["version"])
     training = replay(root, dev, rules)
     name = choose(training["scores"])
     locked = {"baseline": ()}
@@ -193,7 +211,7 @@ def run(root, plan):
     validation = replay(root, later, locked)
     dev_status = review(training["scores"], name)
     test_status = review(validation["scores"], name)
-    return {"version": VERSION, "scope": "Stock direction proxy only. No option P/L or live promotion.",
+    return {"version": plan["version"], "scope": "Stock direction proxy only. No option P/L or live promotion.",
             "plan": plan, "cost_bps": COST_BPS, "stress_cost_bps": STRESS_BPS, "rules": rules,
             "development": training, "locked_candidate": name, "gap": gap,
             "development_review": dev_status, "validation": validation,
@@ -201,11 +219,11 @@ def run(root, plan):
             "decision": test_status if dev_status == "RESEARCH_ONLY_NEEDS_NEW_SESSIONS" else dev_status}
 
 
-def option_replay(directory, costs):
+def option_replay(directory, costs, version=VERSION):
     """Separate archive and clock policy. No conversion of stock moves to option returns."""
     raw, _ = history.reconcile(directory)
     rows = json.loads(raw, object_pairs_hook=unique_object)
-    rules = generate()
+    rules = generate(version)
     selected = {name: {} for name in rules}
     rejected = Counter()
     for row in sorted(rows, key=lambda r: (timestamp(r["observed_at"]), r["scan_id"], r["contract_id"])):
@@ -219,7 +237,7 @@ def option_replay(directory, costs):
                 or source.get("direction") != {"call": "UP", "put": "DOWN"}[row["side"]]):
             rejected["decision_or_side_mismatch"] += 1
             continue
-        evidence = flags(source, decision)
+        evidence = flags(dict(source, price=row.get("stock_price")), decision, version == EXPANDED)
         for name, required in rules.items():
             if evidence.issuperset(required):
                 selected[name].setdefault(row["market_date"], row)
@@ -254,5 +272,6 @@ if __name__ == "__main__":
                   json.loads(args.plan.read_bytes(), object_pairs_hook=unique_object))
     result = run(args.archive, study_plan)
     if args.options_data:
-        result["options"] = option_replay(args.options_data, paper.Costs(*args.paper_costs))
+        result["options"] = option_replay(args.options_data, paper.Costs(*args.paper_costs),
+                                          study_plan["version"])
     print(json.dumps(result, allow_nan=False, indent=2))
