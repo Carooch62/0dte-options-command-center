@@ -12,6 +12,7 @@ export function triggerStopText(row){
  if(!row.passed)return 'Stock checks stopped here: '+(row.stock_reasons?.join(' · ')||'setup not confirmed');
  if(row.published>0)return `Quote review: ${row.published} exact contract${row.published===1?'':'s'} available in the contract picker.`;
  if(row.screened>0)return 'Batch limit: qualifying public candidates were not included for quote review.';
+ if(row.discovery_bar_end)return 'Stock checks passed. Enter this ticker below to check the time left for Alpaca discovery.';
  const reasons=Object.entries(row.rejected||{}).filter(([tag,n])=>Object.hasOwn(stopLabels,tag)&&Number.isSafeInteger(n)&&n>0);
  if(!reasons.length)return 'Contract checks: no usable contract rows were available in this scan.';
  const near=reasons.filter(([tag])=>['VOLUME','SPREAD','DELTA'].includes(tag));
@@ -68,13 +69,26 @@ export function mountOnDemandQuotePanel(doc,env){
   input.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
   download.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
   const canReview=!busy&&fresh&&stops?.rows?.some(x=>x.passed===true&&x.screened===0&&x.published===0);
-  if(alpaca)alpaca.disabled=!canReview;
+  const symbol=el('manual-symbol')?.value?.trim().toUpperCase();
+  const selectedStops=Array.isArray(batch?.trigger_stops?.rows)?
+   batch.trigger_stops.rows.filter(x=>x.ticker===symbol):[];
+  const stop=selectedStops?.length===1?selectedStops[0]:null;
+  const barEnd=discovery?pinnedStock?.candidates?.find(x=>x.ticker===symbol)?.bar_end:stop?.discovery_bar_end;
+  const cutoff=stockBarDeadline(batch,barEnd);
+  const timed=!!stop?.discovery_bar_end||!!discovery;
+  const closed=timed&&(!fresh||cutoff===null||now>cutoff);
+  if(el('discovery-clock')){
+   const left=Math.max(0,Math.ceil((cutoff-now)/1000));
+   txt('discovery-clock',busy||!timed?'':closed?
+    'Stock window closed or unavailable. Load a fresh scan.':
+    symbol+' stock window '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+
+     ' left. The 60-second quote limit starts at the provider timestamp.');
+  }
+  if(alpaca)alpaca.disabled=!canReview||closed;
   const discoveryDownload=el('alpaca-download');
-  if(discoveryDownload)discoveryDownload.disabled=!canReview||!discovery||
-    now>stockBarDeadline(batch,pinnedStock?.candidates?.find(x=>x.ticker===el('manual-symbol').value.trim().toUpperCase())?.bar_end)
-    ||!el('alpaca-exact')?.value;
+  if(discoveryDownload)discoveryDownload.disabled=!canReview||!discovery||closed||!el('alpaca-exact')?.value;
   if(localEvidence)reviewLocal(localEvidence);
-  if(manual)manual.disabled=!canReview||(requestedDiscovery&&(!request||discoveryDownload?.disabled||
+  if(manual)manual.disabled=!canReview||closed||((requestedDiscovery||timed)&&(!request||discoveryDownload?.disabled||
     request.occ!==el('alpaca-exact')?.value));
   txt('result',labels[res.status]);
   el('details').hidden=!res.quote&&!res.reasons;

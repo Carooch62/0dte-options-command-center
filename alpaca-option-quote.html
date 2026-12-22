@@ -44,6 +44,7 @@ p,li{line-height:1.5} #details{overflow-wrap:anywhere} [hidden]{display:none!imp
 <h2>3. Review private fallback evidence</h2>
 <p>Only for a fresh test stock trigger whose option source failed or is explicitly deferred to on-demand discovery. Import an exact quote-only file tied to this scan. It stays in this tab. This does not start broker polling or produce a scanner suggestion.</p>
 <label for="manual-symbol">Triggered ticker</label><input id="manual-symbol" maxlength="10" autocomplete="off">
+<p id="discovery-clock" role="timer"></p>
 <label for="manual-expiry">Expiration</label><select id="manual-expiry"><option value="today">Same day</option><option value="week">1–7 days</option></select>
 <label for="manual-min">Minimum ask</label><input id="manual-min" type="number" min="0" step=".01" value=".10">
 <label for="manual-max">Maximum ask</label><input id="manual-max" type="number" min="0" step=".01" value="1.00">
@@ -54,5 +55,5 @@ p,li{line-height:1.5} #details{overflow-wrap:anywhere} [hidden]{display:none!imp
 <label for="manual-fallback-file">Import fallback quote-only JSON</label><input id="manual-fallback-file" type="file" accept=".json,application/json" disabled>
 <p id="manual-fallback-result" role="status">Select a fresh test scan and import a private quote-only file.</p>
 </section></div>
-<script type="module" src="./alpaca-quote-panel.js?v=20261222-exact-request"></script>
+<script type="module" src="./alpaca-quote-panel.js?v=20261222-stock-clock"></script>
 </main></body></html>

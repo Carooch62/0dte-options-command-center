@@ -111,3 +111,36 @@ test('provider time and stock cutoff still expire independently of request and r
  assert.doesNotMatch(p.message(),/matched the ask range/);
  assert.equal(p.calls.length,2);
 });
+
+test('only explicit, qualified isolated deferrals carry a display clock',()=>{
+ const opts={environment:'isolated_test',includeStopReasons:true};
+ assert.equal(batch.trigger_stops.rows[0].discovery_bar_end,at(0));
+ assert.equal(projectCandidates(stock,{includeStopReasons:true}).trigger_stops,undefined);
+ for(const change of [{setup_qualified:false},{bar_complete:false},{chain_attempted:true},
+  {chain_stop_reason:undefined},{option_route:undefined},{options:[{}]}]){
+  const altered={...stock,candidates:[{...stock.candidates[0],...change}]};
+  assert.equal(projectCandidates(altered,opts).trigger_stops.rows[0].discovery_bar_end,undefined);
+ }
+});
+test('the stock clock appears before discovery and survives a new request without restarting',async()=>{
+ const p=await panel();p.get('manual-symbol').onchange();
+ const clock=()=>p.get('discovery-clock').textContent;
+ assert.match(clock(),/FIX stock window 7:50/);
+ assert.equal(p.get('manual-fallback-file').disabled,true);
+ assert.equal(p.calls.length,1);
+ await p.discover();p.advance(60000);p.request();
+ assert.match(clock(),/7:00/);
+ assert.equal(p.get('manual-fallback-file').disabled,false);
+ p.advance(180000);p.request();assert.match(clock(),/5:00/);
+ p.advance(480001);assert.match(clock(),/Stock window closed/);
+ for(const id of ['alpaca-download','manual-fallback-file','alpaca-discovery-file'])assert.equal(p.get(id).disabled,true);
+ assert.equal(p.calls.length,2);
+});
+test('a late identity cannot open the expired bar while the scan itself is still fresh',async()=>{
+ const p=await panel();p.advance(480001);
+ assert.equal(p.get('alpaca-discovery-file').disabled,true);
+ await p.discover();
+ assert.equal(p.get('alpaca-download').disabled,true);
+ assert.equal(p.downloads.length,0);
+ assert.match(p.get('discovery-clock').textContent,/Stock window closed/);
+});
