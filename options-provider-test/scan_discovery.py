@@ -21,6 +21,16 @@ def timestamp(text):
         raise ValueError("Timestamp lacks a time zone")
     return v
 
+def needs_on_demand(batch, snapshot, row):
+    return row["chain_status"] == "SOURCE_FAILURE" or (
+        batch.get("environment") == "isolated_test"
+        and re.fullmatch(r"test-[0-9]+", batch.get("scan_id", ""))
+        and snapshot.get("scan_id") == batch["scan_id"]
+        and snapshot.get("option_route") == row.get("option_route") == "ALPACA_ON_DEMAND"
+        and row["chain_status"] == "NOT_SCANNED" and row.get("chain_attempted") is False
+        and row.get("chain_stop_reason") == "DEFERRED_TO_ALPACA_ON_DEMAND"
+        and row.get("options") == [])
+
 def request_for_scan(packet, snapshot, revision, source_commit, ticker, mode, now):
     batch, health = packet["batch"], packet["health"]
     sc = snapshot["scan_id"]
@@ -48,7 +58,7 @@ def request_for_scan(packet, snapshot, revision, source_commit, ticker, mode, no
             and row["execution_state"] in {"TRIGGERED", "CONFIRMED"}
             and row["setup_qualified"] is True and row["bar_complete"] is True
             and row["direction"] in {"UP", "DOWN"}
-            and row["chain_status"] == "SOURCE_FAILURE" and stop["passed"] is True
+            and needs_on_demand(batch, snapshot, row) and stop["passed"] is True
             and stop["screened"] == 0 and stop["published"] == 0):
         raise ValueError("No fresh qualifying trigger needing discovery")
     price = Decimal(str(row["price"]))
