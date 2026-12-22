@@ -15,7 +15,7 @@ const pack=(observations=[o])=>({format:'robinhood-research-v1',coverage_mode:'o
 
 const ident={occ_symbol:'FIX261218C00101000',ticker:'FIX',expiry:'2026-12-18',side:'call',strike:'101'};
 const discovery=(contracts=[ident],complete=true)=>({format:'alpaca-discovery-only-v1',source:'alpaca_indicative',research_only:true,
-  quote_verification:'robinhood_on_demand_required',complete,contracts,scan:{scan_id,generated_at,revision:batch.scan_revision,source_commit:'b'.repeat(40),bar_end:row.bar_end,ticker:'FIX',mode:'week',discovered_at:iso(now-3000)}});
+  quote_verification:'robinhood_on_demand_required',complete,identified:contracts.length,contracts,scan:{scan_id,generated_at,revision:batch.scan_revision,source_commit:'b'.repeat(40),bar_end:row.bar_end,ticker:'FIX',mode:'week',discovered_at:iso(now-3000)}});
 const check=(opts={})=>reviewDiscoveryHandoff(opts.batch??batch,opts.snapshot??snapshot,opts.d??discovery(),opts.p??pack(),
   'FIX',opts.mode??'week',opts.range??{ask_min:.1,ask_max:1},opts.now??now);
 test('Alpaca identity remains unpriced; exact fresh Robinhood quote drives editable ask filter',()=>{
@@ -140,4 +140,39 @@ test('the complete research cohort ranks only the selected ticker and rejects du
  assert.equal(f([lessCentral,o2,o2]).status,'QUOTE_MISMATCH');
  assert.equal(f([lessCentral,{...o2,quote:{...o2.quote,updated_at:iso(now-61000)}}]).researchLeader,null);
  assert.equal(f([lessCentral,{...o2,instrument:{...o2.instrument,chain_symbol:'ELSE'}}]).status,'QUOTE_MISMATCH');
+});
+
+test('a reported complete pool must account for every identified contract before ranking',()=>{
+ const ready={...snapshot,candidates:[{...row,qualification_reasons:[],
+  qualification_checks:{current_session_data:true,direction_confirmed:true,catalyst_confirmed:true,momentum_confirmed:true}}]};
+ const review=d=>reviewDiscoveredPool(batch,ready,d,pack(),'FIX','week',{ask_min:.10,ask_max:1},now);
+ assert.equal(review({...discovery(),identified:1}).status,'RESEARCH_LEADER');
+ for(const identified of [0,2,21,'1',null,undefined]){
+  const r=review({...discovery(),identified});
+  assert.equal(r.status,'DISCOVERY_INCOMPLETE');
+  assert.equal(r.researchLeader,null);
+ }
+ const outside={...ident,strike:'104',occ_symbol:'FIX261218C00104000'};
+ assert.equal(review({...discovery([ident,outside]),identified:2}).status,'DISCOVERY_INCOMPLETE');
+});
+
+test('two strikes cannot share a Robinhood instrument even with matching quote IDs',()=>{
+ const ready={...snapshot,candidates:[{...row,qualification_reasons:[],
+  qualification_checks:{current_session_data:true,direction_confirmed:true,catalyst_confirmed:true,momentum_confirmed:true}}]};
+ const second={...ident,occ_symbol:'FIX261218C00102000',strike:'102'};
+ const d={...discovery([ident,second]),identified:2};
+ const brokerId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ const obs=(key,strike,ask)=>({...o,instrument:{...o.instrument,id:key,strike_price:strike},
+  quote:{...o.quote,instrument_id:key,bid_price:ask-.02,ask_price:ask}});
+ const a=obs(brokerId,'101',.26),b=obs(id,'102',.34);
+ const review=os=>reviewDiscoveredPool(batch,ready,d,pack(os),'FIX','week',{ask_min:.10,ask_max:1},now);
+ for(const os of [[a,b],[b,a]])assert.equal(review(os).researchLeader.occ_symbol,second.occ_symbol);
+ for(const key of [brokerId,brokerId.toUpperCase()]){
+  const alias=obs(key,'102',.34);
+  for(const os of [[a,alias],[alias,a]]){
+   const r=review(os);
+   assert.equal(r.status,'QUOTE_MISMATCH');
+   assert.equal(r.researchLeader,null);
+  }
+ }
 });
