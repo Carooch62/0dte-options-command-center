@@ -116,3 +116,62 @@ test('a denied ref preserves usable data and cannot rescue an expired packet',as
  now+=31_000; assert.equal((await read()).batch.scan_id,'test-old');assert.equal(refs,1);
  now+=30_000;await assert.rejects(read,{code:'STALE'});assert.equal(refs,2);
 });
+
+test('a prior-bar branch packet can miss a published follow-up before five minutes elapse',async()=>{
+ const sha='c'.repeat(40),calls=[];
+ let conflict=false;
+ // Replay the timing of the isolated Dec 22 pair with synthetic public identifiers.
+ const stamp=s=>Date.parse('2026-12-22T16:'+s+'Z');
+ let now=stamp('44:10');
+ const publication=latest=>{
+  const h={...health,scan_id:latest?'test-102':'test-101',
+   generated_at:iso(stamp(latest?'45:57':'43:17')),session_open_at:iso(stamp('00:00')),
+   session_close_at:'2026-12-22T21:00:00Z'};
+  return {format:'isolated-quote-publication-v1',health:h,batch:{...batch,scan_id:h.scan_id,generated_at:h.generated_at}};
+ };
+ const reader=createIsolatedPacketReader(async url=>{
+  calls.push(url);
+  if(url.startsWith('https://api.github.com/'))
+   return Response.json({ref:'refs/heads/test/post-20261119',object:{type:'commit',sha}});
+  const data=publication(url.includes(sha)||conflict);
+  if(conflict)data.health.scan_id=data.batch.scan_id='test-conflict';
+  return Response.json(data);
+ },()=>now);
+ assert.equal((await reader()).health.scan_id,'test-101');
+ assert.equal(calls.length,1);
+ now=stamp('46:25');
+ const updated=await reader();
+ assert.equal(updated.health.scan_id,'test-102');
+ assert.equal(updated.batch.scan_id,updated.health.scan_id);
+ assert.equal(updated.health.generated_at,iso(stamp('45:57')));
+ assert.equal(calls.length,4);
+ now=stamp('46:45');
+ assert.equal((await reader()).revision,updated.revision);
+ assert.equal(calls.length,4);
+ now=stamp('47:00');
+ assert.equal((await reader()).revision,updated.revision);
+ assert.equal(calls.length,5,'only the branch is read during the ref cooldown');
+ now=stamp('47:26');
+ assert.equal((await reader()).revision,updated.revision);
+ assert.equal(calls.length,8,'ref check resumes at the original retry time');
+ conflict=true;now=stamp('47:57');
+ await assert.rejects(reader,{code:'STALE'});
+ conflict=false;now=stamp('53:58');
+ await assert.rejects(reader,{code:'STALE'});
+});
+
+test('early ref check waits for the publication buffer and honors the retry limit',async()=>{
+ let now=at+29000,refs=0;
+ const reader=createIsolatedPacketReader(async url=>{
+  if(url.startsWith('https://api.github.com/')){refs++;return new Response(null,{status:403});}
+  return Response.json({format:'isolated-quote-publication-v1',health,batch});
+ },()=>now);
+ assert.equal((await reader()).health.scan_id,health.scan_id);
+ assert.equal(refs,0);
+ now+=31000;
+ assert.equal((await reader()).health.scan_id,health.scan_id);
+ assert.equal(refs,1);
+ now+=31000;
+ assert.equal((await reader()).health.scan_id,health.scan_id);
+ assert.equal(refs,1);
+});
