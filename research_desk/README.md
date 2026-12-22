@@ -1,6 +1,44 @@
-# Options research desk · historical coverage
+# Options research desk
 
-This standalone tool checks whether saved public option observations can support time-based research. It reads one local JSON snapshot and produces an aggregate report. It has no scanner hooks, brokerage connection, order logic, scheduler, or notification channel. It makes no ranking or eligibility changes.
+This isolated module reads public scanner files offline. It checks coverage, reconciles historical snapshots, compares stock movement across time windows and simulates paper outcomes when evidence permits. It cannot connect to a brokerage, submit orders, change scanner scores or send notifications.
+
+## Daily report
+
+After the setup below, run `python -m research_desk.daily data --date 2026-12-21` for the [December 21 snapshot](https://github.com/Carooch62/0dte-options-command-center/tree/c1ff4e13218610b4d0cd5f8920541a6e965511b1/data). For another session, use its matching data directory and New York date. A date mismatch stops the report. This command prints JSON locally on demand. The scanner's current session, the historical option sample and the stock-only comparisons are separate.
+
+### December 21 afternoon study
+
+The 1–2 p.m. window was quieter than the average of the two neighboring hours in this sample. The primary five-minute measure exceeded that baseline for 71 of 175 symbols. A single session cannot establish a repeatable pattern.
+
+| Interval | Noon–1 p.m. | 1–2 p.m. | 2–3 p.m. | Difference from adjacent average |
+|---|---:|---:|---:|---:|
+| 5 minutes, primary | 13.7195 | 11.7044 | 11.0634 | −0.6870 |
+| 15 minutes, exploratory | 24.3750 | 19.1105 | 18.9246 | −2.5392 |
+| 30 minutes, exploratory | 30.8283 | 25.3871 | 25.4994 | −2.7767 |
+
+Numbers are mean absolute stock price changes in basis points. One basis point is 0.01 percentage points. Each symbol has equal weight. The controls use the same symbols. Prices come from 38 archived production scans generated from 12:02 to 3:07 p.m. ET. The calculation required all 37 completed five-minute endpoints from noon through 3 p.m., excluding 48 of 223 observed symbols. This complete-case requirement can introduce selection bias. No direction, execution price or option profitability is inferred.
+
+Run `python -m research_desk.experiment data/archive/2026-12-21` to regenerate the three fixed comparisons. Each return uses consecutive nonoverlapping intervals within the hour. For example, the first afternoon interval starts at 1 p.m. and ends at 1:05. This differs from labeling a signal by its ending timestamp. Never interpolate a missing endpoint. Treat these hypotheses as exploratory until independently tested on additional sessions.
+
+### Collect historical observations
+
+Run `python -m research_desk.history data --db research_desk/history.duckdb` with a new database name, or omit the database argument for in-memory use. Archive files under `archive/YYYY-MM-DD/option-observations.json.gz` are validated before merging with the rolling JSON snapshot. Input hashes appear in the output. The database stores the hash of the consolidated rows. A changed signal or conflicting sample stops the import. Running best and worst fields are excluded because they can change as later samples arrive.
+
+The 32 daily archives matching the dates in the initial audit and the rolling snapshot contained 480 rows and 1,022 follow-ups before reconciliation. Exactly 240 signals and 511 follow-ups remained. This did not extend coverage past November 18.
+
+### Offline paper replay
+
+```sh
+python -m research_desk.paper data --max-debit 3500 --round-trip-fees 10 --slippage-per-side 100
+```
+
+The values are illustrative test inputs in cents per contract. They represent a $35 maximum debit including the modeled entry slippage and round-trip fees, $0.10 round-trip fees and $1 slippage per side. They have no effect on a brokerage or production limits.
+
+This prototype selects the first eligible same-day trigger per session, using the observed timestamp followed by scan and contract IDs for ties. It models one standard contract at the ask and a 15-minute exit at the bid. It checks a $0.10–$0.30 ask, depth, timestamps, source and instrument match. An unobserved exit withholds the aggregate. Empty results have no P/L. It does not model a queue, market impact, halts, early close or actual executions.
+
+The prototype requires explicit evidence beyond the current scanner schema. Entry must include a verified quote clock, RECENT status, zero minimum delay, multiplier and ask size. Signal inputs require a qualified setup, bar end, decision time, source and the explicit PAPER_VERIFIED marker. Exit requires the same contract and source, bid depth, both sides of the book and verified timing. Both quote ages must be at most five seconds. The exit must be within one minute of the target on both clocks. The current feed cannot provide this evidence. Never add verification flags retrospectively.
+
+All 240 archived observations lacked a verified entry clock. No P/L was calculated. Synthetic tests exercise gain, cost, missing-exit and rejection behavior. No validated options backtest or live performance is claimed.
 
 ## Reproduce the audit
 
