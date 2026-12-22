@@ -1,6 +1,7 @@
 """Check one public scanner snapshot and its same-day retained receipts offline."""
 import argparse
 import json
+import re
 from collections import Counter
 from datetime import date
 from pathlib import Path
@@ -18,7 +19,13 @@ def count(value):
     return value
 
 
-def classify(c):
+ROUTE = "ALPACA_ON_DEMAND"
+DEFERRED = "DEFERRED_TO_ALPACA_ON_DEMAND"
+DEADLINE_KEYS = {"option_chain_deadline_expired", "chains_interrupted", "chains_deadline_not_started"}
+UNATTRIBUTED = "NO_ATTEMPTS_ROUTE_UNCONFIRMED"
+
+
+def classify(c, *, isolated=False):
     tried = count(c["chains_attempted"])
     hits = count(c["chains_with_contracts"])
     statuses = c["chain_status_counts"]
@@ -28,6 +35,15 @@ def classify(c):
     received = count(c["stocks_received"])
     check(tried + count(c["chains_not_attempted"]) == received, "stock total mismatch")
     check(received <= count(c["stocks_configured"]), "configured universe mismatch")
+    # The stock-only test adapter never starts a chain timer. Historic receipts
+    # store coverage without the route, so a missing timer cannot identify the provider.
+    if isolated and DEADLINE_KEYS.isdisjoint(c):
+        check(received > 0 and tried == 0 and statuses == {} and
+              count(c["same_day_contract_observations"]) == 0 and
+              count(c["same_day_verified_delta_observations"]) == 0,
+              "inconsistent stock-only coverage")
+        return UNATTRIBUTED
+    check(DEADLINE_KEYS.issubset(c), "missing deadline evidence")
     check(type(c["option_chain_deadline_expired"]) is bool, "invalid deadline flag")
     interrupted = count(c["chains_interrupted"])
     pending = count(c["chains_deadline_not_started"])
@@ -60,13 +76,28 @@ def reconcile(latest, health, market):
           "candidate status mismatch")
     check(sum(bool(row.get("zero_dte")) for row in attempted) == c["chains_with_contracts"],
           "same-day row mismatch")
+    route = market.get("option_route")
+    if (route or health.get("option_route") or DEADLINE_KEYS.isdisjoint(c)
+            or any(row.get("option_route") for row in rows)):
+        check(route == health.get("option_route") == ROUTE and
+              re.fullmatch(r"test-[0-9]+", latest["scan_id"]) and
+              latest["scan_id"] == "test-" + latest["run_id"] and
+              timestamp(health["generated_at"]) == timestamp(latest["generated_at"]) and
+              market.get("option_expansion", {}).get("collection_status") == DEFERRED and
+              DEADLINE_KEYS.isdisjoint(c) and not attempted, "unconfirmed test route")
+        check(all(row.get("option_route") == ROUTE and row.get("chain_status") == "NOT_SCANNED"
+                  and row.get("chain_attempted") is False and row.get("chain_stop_reason") == DEFERRED
+                  and row.get("options") == [] and not row.get("zero_dte")
+                  and not row.get("preferred_contracts") and not row.get("usable_contracts")
+                  and not row.get("chain_errors") for row in rows), "inconsistent deferred stocks")
     return {
         "scan_id": latest["scan_id"],
         "health": health["status"],
         "nasdaq_read_timeouts": sum("nasdaq_options:ReadTimeout" in (row.get("chain_errors") or [])
                                     for row in attempted),
-        "interrupted": c["chains_interrupted"],
-        "not_started_by_deadline": c["chains_deadline_not_started"],
+        "interrupted": c.get("chains_interrupted"),
+        "not_started_by_deadline": c.get("chains_deadline_not_started"),
+        **({"option_route": route, "deferred_stocks": len(rows)} if route else {}),
     }
 
 
@@ -75,7 +106,7 @@ def report(receipts, health, market):
     start, stop = (timestamp(market[k]) for k in ("session_open_at", "session_close_at"))
     check(start < stop and start.astimezone(NY).date() == day == stop.astimezone(NY).date(),
           "invalid snapshot session")
-    scans, runs, statuses = set(), set(), Counter()
+    scans, runs = set(), set()
     totals = Counter()
     selected = []
     check(isinstance(receipts, list), "expected a receipt list")
@@ -94,11 +125,13 @@ def report(receipts, health, market):
         check("coverage" in row and "generated_at" in row, "unresolved receipt")
         check(start <= when < stop, "receipt outside declared session")
         c = row["coverage"]
-        statuses[classify(c)] += 1
-        selected.append((when, row))
+        isolated = bool(re.fullmatch(r"test-[0-9]+", scan)) and scan == "test-" + run
+        state = classify(c, isolated=isolated)
+        selected.append((when, row, state))
         totals["attempts"] += c["chains_attempted"]
         totals["source_failures"] += c["chain_status_counts"].get("SOURCE_FAILURE", 0)
-        totals["deadline_expirations"] += int(c["option_chain_deadline_expired"])
+        if state != UNATTRIBUTED:
+            totals["deadline_expirations"] += int(c["option_chain_deadline_expired"])
         totals["with_0dte"] += c["chains_with_contracts"]
         if when.astimezone(NY).hour == 13:
             totals["scans_at_13_et"] += 1
@@ -106,6 +139,9 @@ def report(receipts, health, market):
     check(selected, "no coverage receipts for the snapshot session")
     selected.sort(key=lambda item: item[0])
     latest = reconcile(selected[-1][1], health, market)
+    # Only the newest receipt has a matching health record and candidate snapshot.
+    statuses = Counter(state for _, _, state in selected[:-1])
+    statuses[DEFERRED if latest.get("option_route") == ROUTE else selected[-1][2]] += 1
     return {
         "market_date": day.isoformat(), "scans": len(selected),
         "waiting_for_bar": totals["waiting"],
