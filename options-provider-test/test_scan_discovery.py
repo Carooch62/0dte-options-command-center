@@ -53,3 +53,17 @@ class BindTest(unittest.TestCase):
             build(a,b,REV,COMMIT,"FIX","week",lambda *args:{"snapshots":{}},lambda:next(times))
 if __name__=="__main__":
     unittest.main()
+
+class RouteBindingTest(unittest.TestCase):
+    def test_only_explicit_isolated_deferral_can_replace_nasdaq_failure(self):
+        a,b=sample();b["option_route"]="ALPACA_ON_DEMAND"
+        row=b["candidates"][0]
+        row.update(option_route="ALPACA_ON_DEMAND",chain_status="NOT_SCANNED",chain_attempted=False,
+                   chain_stop_reason="DEFERRED_TO_ALPACA_ON_DEMAND",options=[])
+        v=build(a,b,REV,COMMIT,"FIX","today",lambda *args:{"snapshots":{"FIX261218P00100000":{}}},lambda:NOW)
+        self.assertEqual(v["identified"],1)
+        for change in ({"option_route":None},{"chain_attempted":True},{"options":[{"ask":.2}]},
+                       {"chain_stop_reason":"OTHER"},{"chain_status":"EMPTY_UNVERIFIED"},{"setup_qualified":False}):
+            c=copy.deepcopy(b);c["candidates"][0].update(change)
+            with self.assertRaises(ValueError):
+                build(a,c,REV,COMMIT,"FIX","today",lambda *args:self.fail(),lambda:NOW)
