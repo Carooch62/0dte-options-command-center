@@ -1,5 +1,5 @@
 import {reviewManualFallback} from './manual-quote-fallback.js';
-import {buildDiscoveryHandoff,reviewDiscoveryHandoff,discoveryQuoteRequest} from './alpaca-discovery-handoff.js?v=20261218-freshness';
+import {buildDiscoveryHandoff,reviewDiscoveryHandoff,discoveryQuoteRequest} from './alpaca-discovery-handoff.js?v=20261222-replacement-route';
 import {isolatedPacketLoader} from './private-candidates.js';
 import {scanIsFresh,stockBarDeadline,quoteSubjects,exactQuoteRequestFile,acceptOnDemandQuotePack,reviewOnDemandQuote} from './on-demand-option-quote.js';
 
