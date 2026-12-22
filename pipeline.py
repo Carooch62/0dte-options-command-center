@@ -10,6 +10,7 @@ import time
 from datetime import datetime, timezone, timedelta
 from market_clock import session_info
 from scan_archive import archive_research, archive_receipt
+from isolated_option_route import enabled as isolated_replacement, run_stage as run_deferred_stage
 
 ROOT=Path(__file__).resolve().parent
 FILES=('market.json','market-dashboard.json','scan-history.json','feedback.json','option-observations.json','trend-cache.json','later-expiry-shadow.json','pattern-validation.json')
@@ -33,8 +34,11 @@ def validate(stage):
     if pattern.get('format')!='pattern-validation-v1' or pattern.get('mode')!='SHADOW_RESEARCH_ONLY' or any(pattern.get(key)!='NONE' for key in ('ranking_effect','eligibility_effect','alert_effect')):
         raise ValueError('Pattern validation research is not isolated')
     deadline=raw.get('option_expansion',{}).get('chain_deadline')
-    return {'status':'DEGRADED' if (deadline and deadline['expired']) or raw.get('core_missing') or received<configured*.9 or any(raw['coverage']['chain_status_counts'].get(status) for status in ('SOURCE_FAILURE','EMPTY_UNVERIFIED')) else 'SUCCESS',
-            **{key:raw.get(key) for key in ('market_session','session_open_at','session_close_at','generated_at')},'option_provider_health':raw.get('option_provider_health'),**({'option_chain_deadline':deadline} if deadline else {}),'coverage':raw['coverage'],'core_missing':raw.get('core_missing',[]),'scan_id':raw['scan_id']}
+    deferred=raw.get('option_route')=='ALPACA_ON_DEMAND'
+    if deferred and (raw['coverage']['chains_attempted'] or dashboard.get('option_route')!='ALPACA_ON_DEMAND'):
+        raise ValueError('Invalid deferred option route')
+    return {'status':'DEGRADED' if deferred or (deadline and deadline['expired']) or raw.get('core_missing') or received<configured*.9 or any(raw['coverage']['chain_status_counts'].get(status) for status in ('SOURCE_FAILURE','EMPTY_UNVERIFIED')) else 'SUCCESS',
+            **{key:raw.get(key) for key in ('market_session','session_open_at','session_close_at','generated_at')},'option_provider_health':raw.get('option_provider_health'),**({'option_route':raw['option_route']} if deferred else {}),**({'option_chain_deadline':deadline} if deadline else {}),'coverage':raw['coverage'],'core_missing':raw.get('core_missing',[]),'scan_id':raw['scan_id']}
 
 def run():
     started = time.perf_counter()
@@ -85,7 +89,10 @@ def run():
             for name in ('scanner.py','trend_context.py','option_expander.py','core_0dte.py','schema_normalizer.py','execution_normalizer.py','later_expiry_shadow.py','pattern_validation.py'):
                 health['stage']=name
                 try:
-                    measure(name, lambda: subprocess.run([sys.executable,str(ROOT/name)],cwd=stage,check=True,timeout=300 if name in ('scanner.py','option_expander.py','later_expiry_shadow.py') else 120))
+                    if isolated_replacement(os.environ) and name in ('option_expander.py','core_0dte.py','later_expiry_shadow.py'):
+                        measure(name, lambda: run_deferred_stage(stage, name))
+                    else:
+                        measure(name, lambda: subprocess.run([sys.executable,str(ROOT/name)],cwd=stage,check=True,timeout=300 if name in ('scanner.py','option_expander.py','later_expiry_shadow.py') else 120))
                 except (subprocess.SubprocessError, OSError):
                     if name != 'trend_context.py':
                         raise
