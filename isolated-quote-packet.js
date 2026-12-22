@@ -62,14 +62,27 @@ export function createIsolatedPacketReader(fetcher,now=Date.now){
   const packet={format:'isolated-quote-packet-v1',revision,
    health:{scan_id:health.scan_id,market_session:'OPEN',generated_at:health.generated_at,session_open_at:health.session_open_at,session_close_at:health.session_close_at},
    batch:b};
-  if(!accepts(packet,now())||(latest&&(generated<latest.at||generated===latest.at&&health.scan_id!==latest.id)))throw new PacketUnavailable('STALE');
+  if(!accepts(packet,now())||(latest&&generated===latest.at&&health.scan_id!==latest.id))throw new PacketUnavailable('STALE');
+  if(latest&&generated<latest.at){
+   const error=new PacketUnavailable('STALE');
+   error.olderPublication=true;
+   throw error;
+  }
   return packet;
  }
  async function resolve(){
   let packet, primaryError;
   try{packet=await read(source);}catch(error){primaryError=error;}
-  const time=now();
-  const behind=packet?time-stamp(packet.health.generated_at)>=lagCheckMs:primaryError?.code==='STALE';
+  const time=now(),primaryPacket=packet;
+  // A scan published late in the previous five-minute bar can still be
+  // younger than five minutes when the next bar's scan is already available.
+  // Allow one cache interval for publication, then use the same bounded ref
+  // check as an aging packet. No timer, extra provider call or clock reset.
+  const boundary=Math.floor(time/lagCheckMs)*lagCheckMs;
+  const published=stamp(packet?.health.generated_at);
+  const behind=packet
+   ? time-published>=lagCheckMs || (published<boundary && time-boundary>=positiveCacheMs)
+   : primaryError?.code==='STALE';
   if(behind&&time>=nextRefCheck){
    nextRefCheck=time+refRetryMs;
    try{
@@ -81,11 +94,16 @@ export function createIsolatedPacketReader(fetcher,now=Date.now){
     }
    }catch{/* An unavailable public ref must not replace a usable atomic packet. */}
   }
+  // The branch can still lag a pinned result after the 30 s cache expires.
+  // During the ref cooldown keep only that already-validated, newer packet.
+  // Never mask a transport, schema or identity error, or extend freshness.
+  if(!packet&&primaryError?.olderPublication&&ready?.pinned&&time<nextRefCheck
+     &&accepts(ready.packet,now()))packet=ready.packet;
   if(!packet)throw primaryError;
   const generated=stamp(packet.health.generated_at);
   if(!accepts(packet,now())||(latest&&(generated<latest.at||generated===latest.at&&packet.health.scan_id!==latest.id)))throw new PacketUnavailable('STALE');
   latest={at:generated,id:packet.health.scan_id};
-  return packet;
+  return {packet,pinned:packet!==primaryPacket};
  }
  return async function current(){
   const time=now();
@@ -93,8 +111,8 @@ export function createIsolatedPacketReader(fetcher,now=Date.now){
   if(failure&&time<failure.until)throw new PacketUnavailable(failure.code);
   // A Worker request owns its pending network I/O. Cache only settled values.
   try{
-   const packet=await resolve();
-   ready={packet,until:now()+positiveCacheMs};
+   const {packet,pinned}=await resolve();
+   ready={packet,pinned,until:pinned?Math.min(now()+positiveCacheMs,nextRefCheck):now()+positiveCacheMs};
    failure=null;
    return packet;
   }catch(error){
