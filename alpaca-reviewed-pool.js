@@ -14,17 +14,22 @@ export function reviewDiscoveredPool(batch,snapshot,discovery,brokerFile,ticker,
  try{handoff=buildDiscoveryHandoff(batch,snapshot,discovery,ticker,mode,now);}catch(e){return no(e.message);}
  const range=normalizeAskRange(askRange);
  if(!range)return no('INVALID_RANGE');
- if(!handoff.complete)return no('DISCOVERY_INCOMPLETE');
+ // Ranking needs the entire declared cohort, including contracts removed by range checks.
+ if(!handoff.complete||discovery.identified!==discovery.contracts.length||
+    handoff.offers.length!==discovery.contracts.length)return no('DISCOVERY_INCOMPLETE');
  if(!handoff.offers.length)return no('NO_DISCOVERED_MATCH');
  let observations;
  try{({observations}=acceptOnDemandQuotePack(brokerFile));}catch{return no('INVALID_FILE');}
  const required=new Map(handoff.offers.map(o=>[key(o.expiry,o.side,o.strike),o]));
- const got=new Map(), discovered=Date.parse(discovery.scan.discovered_at);
+ const got=new Map(),instrumentIds=new Set(), discovered=Date.parse(discovery.scan.discovered_at);
  for(const observation of observations){
   const i=observation.instrument,q=observation.quote, k=key(i.expiration_date,i.type,i.strike_price);
-  if(i.chain_symbol!==ticker||observation.scan_id!==batch.scan_id||!required.has(k)||got.has(k)||
+  // One broker instrument must not supply evidence for two distinct contracts.
+  const brokerId=typeof i.id==='string'?i.id.toLowerCase():null;
+  if(!brokerId||instrumentIds.has(brokerId)||i.chain_symbol!==ticker||observation.scan_id!==batch.scan_id||!required.has(k)||got.has(k)||
        !q||Date.parse(observation.received_at)<discovered||Date.parse(q.updated_at)<Date.parse(batch.generated_at))
    return no('QUOTE_MISMATCH');
+  instrumentIds.add(brokerId);
   got.set(k,observation);
  }
  if(got.size!==required.size)return no('QUOTE_COVERAGE_INCOMPLETE',{observed:got.size,needed:required.size});
