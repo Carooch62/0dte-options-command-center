@@ -1,6 +1,6 @@
 // Test-only seam between discovery metadata and existing private Robinhood review.
 import {scanIsFresh, stockBarDeadline, acceptOnDemandQuotePack} from './on-demand-option-quote.js';
-import {reviewManualFallback} from './manual-quote-fallback.js';
+import {reviewManualFallback,needsOnDemandDiscovery} from './manual-quote-fallback.js';
 
 const key=(ticker,expiry,side,strike)=>[ticker,expiry,side,Number(strike)].join(':');
 const assert=(condition,message)=>{if(!condition)throw Error(message);};
@@ -16,7 +16,7 @@ function ready(batch,snapshot,ticker,now){
  const stops=batch.trigger_stops?.rows?.filter(x=>x.ticker===ticker);
  const deadline=stockBarDeadline(batch,row?.bar_end);
  assert(row&&['TRIGGERED','CONFIRMED'].includes(row.execution_state)&&row.setup_qualified===true&&row.bar_complete===true&&
-   ['UP','DOWN'].includes(row.direction)&&row.chain_status==='SOURCE_FAILURE'&&
+   ['UP','DOWN'].includes(row.direction)&&needsOnDemandDiscovery(batch,snapshot,row)&&
    Number.isFinite(Number(row.price))&&Number(row.price)>0&&
    stops?.length===1&&stops[0].passed===true&&stops[0].published===0&&stops[0].screened===0&&
    deadline!==null&&now<=deadline,'STOCK_NOT_READY');
