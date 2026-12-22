@@ -30,6 +30,19 @@ export function mountOnDemandQuotePanel(doc,env){
  const alpaca=el('alpaca-discovery-file');
  let discovery=null,pinnedStock=null,requestedDiscovery=false,manualToken=0,localEvidence=null;
  let request=null,reviewLocal=()=>{};
+ // Keep only the public scan identity across page reloads. A marker can
+ // reject an older response but can never supply candidates or quote evidence.
+ const markerKey='isolated-quote-last-scan-v1';
+ function priorScan(){
+  try{
+   const marker=JSON.parse(env.tabStorage?.getItem(markerKey)??'null');
+   const age=env.now()-Date.parse(marker?.generated_at);
+   if(typeof marker?.generated_at==='string'&&typeof marker.scan_id==='string'&&
+      /^test-[A-Za-z0-9_-]{1,80}$/.test(marker.scan_id)&&age>=0&&age<=8*60000)
+    return {scan_id:marker.scan_id,generated_at:marker.generated_at,market_session:'OPEN'};
+  }catch{/* Storage can be blocked. Keep the existing in-memory checks. */}
+  return null;
+ }
  const load=isolatedPacketLoader(async path=>{
   const reply=await env.fetch(path,{cache:'no-store',signal:AbortSignal.timeout(12000)});
   if(!reply.ok)throw Error('No current isolated regular-session scan is available.');
@@ -101,8 +114,11 @@ export function mountOnDemandQuotePanel(doc,env){
   busy=true;btn.disabled=true;importVersion++;evidence=null;input.value='';render();
   txt('import-status','');txt('scan-status','Loading latest isolated scan…');
   try{
-   const next=await load(batch);if(!scanIsFresh(next,env.now()))throw Error('No current isolated regular-session scan is available.');
+   const next=await load(batch??priorScan());if(!scanIsFresh(next,env.now()))throw Error('No current isolated regular-session scan is available.');
    batch=next;const opts=quoteSubjects(batch);
+   try{
+    env.tabStorage?.setItem(markerKey,JSON.stringify({scan_id:batch.scan_id,generated_at:batch.generated_at}));
+   }catch{/* The loaded scan remains protected until this page is closed. */}
    const option=(v,t)=>{const o=doc.createElement('option');o.value=v;o.textContent=t;return o;};
    select.replaceChildren(option('','Choose a contract'),...opts.map(x=>option(x.selector,`${x.ticker} · ${x.expiry} · ${x.side.toUpperCase()} ${x.strike}`)));
    select.disabled=!opts.length;
@@ -259,6 +275,7 @@ export function mountOnDemandQuotePanel(doc,env){
  render();
 }
 if(typeof window!=='undefined')mountOnDemandQuotePanel(document,{
+ get tabStorage(){return window.sessionStorage;},
  hostname:location.hostname,fetch:(...args)=>fetch(...args),now:Date.now,setInterval:(...args)=>setInterval(...args),
  download(file){const url=URL.createObjectURL(new Blob([JSON.stringify(file,null,2)],{type:'application/json'}));
   const a=document.createElement('a');a.href=url;a.download='isolated-exact-contract.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}

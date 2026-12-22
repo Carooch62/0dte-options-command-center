@@ -31,16 +31,16 @@ function observation(strike,receipt=12000){
 }
 const pack=(...observations)=>({format:'robinhood-research-v1',coverage_mode:'observations_only',
  accounts:[],bars:[],retrieved_at:at(13000),observations});
-async function panel(){
+async function panel(publication=packet,tabStorage){
  const nodes=new Map(),calls=[],downloads=[];
  const make=()=>({value:'',textContent:'',replaceChildren(...x){this.value=x[0]?.value||'';}});
  const get=k=>{if(!nodes.has(k))nodes.set(k,make());return nodes.get(k);};
  let clock=10000,tick;
  mountOnDemandQuotePanel({getElementById:get,createElement:make},{
   hostname:'0dte-options-command-center-test.h69htk56cq.workers.dev',
-  now:()=>start+clock,setInterval:f=>{tick=f;},download:f=>downloads.push(f),
+  tabStorage,now:()=>start+clock,setInterval:f=>{tick=f;},download:f=>downloads.push(f),
   fetch:async(url,opts)=>{assert.equal(opts.body,undefined);calls.push(url);
-   return Response.json(url.endsWith('isolated-quote-packet.json')?packet:stock);}});
+   return Response.json(url.endsWith('isolated-quote-packet.json')?publication:stock);}});
  await get('load').onclick();
  for(const [k,v] of Object.entries({symbol:'FIX',expiry:'week',min:'.10',max:'1.00'}))get('manual-'+k).value=v;
  const upload=async(id,data)=>{get(id).files=[{size:100,text:async()=>JSON.stringify(data)}];await get(id).onchange();};
@@ -143,4 +143,38 @@ test('a late identity cannot open the expired bar while the scan itself is still
  assert.equal(p.get('alpaca-download').disabled,true);
  assert.equal(p.downloads.length,0);
  assert.match(p.get('discovery-clock').textContent,/Stock window closed/);
+});
+
+test('a reload rejects an older public scan or a conflicting ID at the same time',async()=>{
+ const values=new Map();
+ const tab={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+ const first=await panel(packet,tab);
+ assert.match(first.get('scan-status').textContent,/test-42/);
+ await first.discover();first.request();
+ const change=(scan_id,generated_at)=>({...packet,
+  health:{...packet.health,scan_id,generated_at},batch:{...packet.batch,scan_id,generated_at}});
+ for(const other of [change('test-40',at(1000)),change('test-41',at(5000))]){
+  const reload=await panel(other,tab);
+  assert.doesNotMatch(reload.get('scan-status').textContent,/Scan test-/);
+  assert.equal(reload.get('alpaca-discovery-file').disabled,true);
+  assert.equal(reload.get('manual-fallback-file').disabled,true);
+  assert.equal(reload.calls.length,2);
+ }
+ assert.equal(values.size,1);
+ assert.deepEqual(JSON.parse([...values.values()][0]),{scan_id:raw.scan_id,generated_at:raw.generated_at});
+ const next=await panel(change('test-43',at(7000)),tab);
+ assert.match(next.get('scan-status').textContent,/test-43/);
+ assert.equal(next.calls.length,1);
+});
+
+test('an invalid or unavailable tab marker never authenticates or prevents a fresh publication',async()=>{
+ for(const tab of [
+  {getItem(){throw Error('disabled');},setItem(){throw Error('disabled');}},
+  {getItem:()=>'{',setItem(){}},
+  {getItem:()=>JSON.stringify({scan_id:'test-future',generated_at:at(100000)}),setItem(){}}
+ ]){
+  const p=await panel(packet,tab);
+  assert.match(p.get('scan-status').textContent,/Scan test-42/);
+  assert.equal(p.calls.length,1);
+ }
 });
