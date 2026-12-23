@@ -7,7 +7,7 @@ const labels={
  SCAN_NOT_CURRENT:'Load a fresh test scan',NO_EXACT_SELECTION:'Select the exact contract',BAR_NOT_CURRENT:'The stock bar is no longer current',
  QUOTE_NOT_IMPORTED:'No quote imported for review',QUOTE_NOT_VERIFIED:'Quote not verified',FRESH_QUOTE_MATCHED:'Fresh imported quote matched'};
 // Only fixed descriptions may reach the in-tab timeline. Never copy provider fields.
-const technicalReasons={
+const quoteReasons={
  WIDE_SPREAD:'bid–ask spread exceeds the allowed limit',
  STALE_QUOTE:'quote older than 60 seconds', INVALID_QUOTE_CLOCK:'inconsistent quote timestamps',
  QUOTE_PREDATES_SCAN:'quote predates the scan', INVALID_BOOK:'invalid bid or ask',
@@ -18,6 +18,30 @@ const technicalReasons={
  CONFLICTING_QUOTE_OBSERVATIONS:'conflicting observations', AMBIGUOUS_CONTRACT:'ambiguous contract',
  NO_CONTRACT_MATCH:'no matching contract', QUOTE_NOT_TIED_TO_THIS_SCAN:'quote belongs to another scan'
 };
+const describeReasons=keys=>keys.filter(k=>Object.hasOwn(quoteReasons,k)).map(k=>quoteReasons[k]);
+// Explain only a single pinned observation after the strict review has decided.
+// A volume stop can mask an independent book failure. Reuse the same local quote checks.
+function strictDetails(r,batch,discovery,request,accepted,range,now){
+ if(!discovery||!request||r.status!=='REVIEWED'||r.imported!==1||r.priceMatches)return '';
+ const obs=accepted.observations[0],q=obs.quote,details=[];
+ if(!r.checked){
+  if(!(Number(q.volume)>=20))details.push(q.volume==null||String(q.volume).trim()===''||!Number.isFinite(Number(q.volume))?
+   'volume unavailable':'volume below 20 contracts');
+  const {ticker,option}=request;
+  const subject={...option,setup_context:{bar_end:discovery.scan.bar_end}};
+  const probe={...batch,candidates:[{ticker,options:[subject]}]};
+  const key=[ticker,option.expiry,option.side,option.strike].join(':');
+  const book=reviewOnDemandQuote(probe,key,accepted,now);
+  details.push(...describeReasons(book.reasons||[]));
+  if(!details.length)details.push('contract checks failed');
+ }
+ const ask=Number(q.ask_price);
+ if(Number.isFinite(ask)&&ask>0){
+  if(ask>Number(range.ask_max))details.push('ask above the selected maximum');
+  if(ask<Number(range.ask_min))details.push('ask below the selected minimum');
+ }
+ return details.join(' · ');
+}
 const stopLabels={VOLUME:'volume below 20 contracts',SPREAD:'spread limit',BOOK_OR_STRIKE:'unusable quote or too far from the stock price',
  EXPIRY:'outside 0–14 days',SIDE:'wrong direction',ASK:'no valid ask',DELTA:'delta outside the allowed range',IDENTITY:'invalid contract identity'};
 export function triggerStopText(row){
@@ -366,23 +390,26 @@ export function mountOnDemandQuotePanel(doc,env){
     if(technical()){
      if(!discovery||!request||request.purpose!=='technical_transfer_only'){txt('manual-fallback-result','Load and pin technical-only discovery first.');return;}
      const t=reviewTechnicalHandoff(current,stock,discovery,file,choice.symbol,choice.mode,request.file,request.at,choice.range,env.now());
-     const reasons=(t.reasons||[]).filter(k=>Object.hasOwn(technicalReasons,k)).map(k=>technicalReasons[k]).join(' · ');
+     const reasons=describeReasons(t.reasons||[]).join(' · ');
      txt('manual-fallback-result',t.status==='TECHNICAL_QUOTE_MATCHED'?
       'TECHNICAL ONLY: 1 exact fresh quote matched. '+t.priceMatches+' in ask range. Not a scanner recommendation; no strategy qualification or 5/10/15 credit.':
       'TECHNICAL ONLY: quote not verified ('+(reasons||t.status)+'). No qualifying session credit.');
      return reasons;
     }
-    const r=discovery?reviewDiscoveryHandoff(current,stock,discovery,file,choice.symbol,choice.mode,choice.range,env.now()):
-      reviewManualFallback(current,stock,file,choice.symbol,choice.mode,choice.range,env.now());
+    const now=env.now();
+    const r=discovery?reviewDiscoveryHandoff(current,stock,discovery,file,choice.symbol,choice.mode,choice.range,now):
+      reviewManualFallback(current,stock,file,choice.symbol,choice.mode,choice.range,now);
     if(r.status==='REVIEWED'&&accepted?.observations?.length &&
        accepted.observations.every(o=>Number.isFinite(Date.parse(o.quote.updated_at))&&
-          env.now()-Date.parse(o.quote.updated_at)>60000)){
+          now-Date.parse(o.quote.updated_at)>60000)){
      txt('manual-fallback-result','All imported quotes are more than 60 seconds old. Request a fresh quote on demand.');return;
     }
     const labels={SCAN_NOT_CURRENT:'Could not match fresh test stock data to this scan. Load a new test scan.',STOCK_NOT_READY:'No fresh qualifying trigger with an unavailable option source for that ticker.',MISMATCH:'The quote file does not match this scan, ticker or direction.',INVALID_FILE:'Use a quote-only file with 1–20 contracts and no account details.',INVALID_RANGE:'Enter a valid ask range.'};
+    const details=strictDetails(r,current,discovery,request,accepted,choice.range,now);
     txt('manual-fallback-result',r.status==='REVIEWED'?
-      `${r.checked} of ${r.imported} imported quotes passed the exact quote checks; ${r.priceMatches} matched the ask range at review. This file is a sample, not a full chain or scanner suggestion.`:
+      `${r.checked} of ${r.imported} imported quotes passed the exact quote checks; ${r.priceMatches} matched the ask range at review. ${details?'Checks flagged '+details+'. ':''}This sample covers only the imported quotes. It provides no trade recommendation.`:
       labels[r.status]||(r.status==='NOT_DISCOVERED_EXACT_CONTRACT'?'That Robinhood quote does not match an Alpaca discovery identity.':'The discovery or quote evidence could not be accepted.'));
+    return details;
   };
   manual.onchange=async()=>{
    const selection=manual.files?.[0],version=++manualToken,current=batch;
@@ -408,7 +435,7 @@ export function mountOnDemandQuotePanel(doc,env){
     localEvidence={file,stock,current,importedAt};
     // Keep the initial reason even when a later clock tick expires the quote.
     const reasons=reviewLocal(localEvidence);
-    mark(reasons?'Quote review finished · technical only · '+reasons:'Quote review finished · see result');
+    mark(reasons?'Quote review finished · '+(technical()?'technical only':'strict')+' · '+reasons:'Quote review finished · see result');
    }catch{
     if(version===manualToken){
      mark('Quote import failed');
