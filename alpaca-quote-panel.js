@@ -154,6 +154,36 @@ export function mountOnDemandQuotePanel(doc,env){
  },env.now);
  const txt=(id,s)=>{const target=el(id);if(target.textContent!==s)target.textContent=s;};
  const technical=()=>el('qa-purpose')?.value==='technical_transfer_only';
+ const eligibleStop=stop=>stop?.screened===0&&stop.published===0&&
+   (technical()?!!stop.technical_bar_end:stop.passed===true);
+ let choicesKey;
+ function renderShortcuts(rows,now){
+  const box=el('trigger-shortcuts');
+  if(!box)return;
+  const eligible=technical()?[]:rows.filter(row=>{
+   const end=stockBarDeadline(batch,row.discovery_bar_end);
+   return row.ticker&&eligibleStop(row)&&end!==null&&now<=end&&
+     rows.filter(other=>other.ticker===row.ticker).length===1;
+  });
+  const key=JSON.stringify(eligible.map(row=>row.ticker));
+  if(key===choicesKey)return;
+  choicesKey=key;
+  box.hidden=!eligible.length;
+  box.replaceChildren(...eligible.map(row=>{
+   const button=doc.createElement('button');
+   button.type='button';
+   button.textContent='Use '+row.ticker;
+   button.onclick=()=>{
+    const field=el('manual-symbol');
+    if(field.value!==row.ticker){
+     field.value=row.ticker;
+     field.onchange();
+    }
+    field.focus?.();
+   };
+   return button;
+  }));
+ }
  function stockWindow(now,fresh){
   const symbol=el('manual-symbol')?.value?.trim().toUpperCase();
   const selectedStops=Array.isArray(batch?.trigger_stops?.rows)?
@@ -164,7 +194,12 @@ export function mountOnDemandQuotePanel(doc,env){
   const cutoff=stockBarDeadline(batch,barEnd);
   const timed=!!displayedBar||!!discovery;
   const closed=timed&&(!fresh||cutoff===null||now>cutoff);
-  return {symbol,cutoff,timed,closed,stop};
+  const eligible=!!symbol&&eligibleStop(stop);
+  const matches=request&&request.occ===el('alpaca-exact')?.value&&request.ticker===symbol&&
+    request.mode===el('manual-expiry')?.value&&request.purpose===(technical()?'technical_transfer_only':'strict');
+  const canReview=!busy&&fresh&&eligible&&!closed;
+  const canImportQuote=canReview&&(!(technical()||requestedDiscovery||timed)||!!matches);
+  return {symbol,cutoff,timed,closed,canReview,canImportQuote};
  }
  function render(){
   expireTransfer();
@@ -180,6 +215,7 @@ export function mountOnDemandQuotePanel(doc,env){
    seconds===null?(select.disabled?'':'Select a contract to see its stock-bar time remaining.'):
    `Stock bar: ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} remaining. Fetch the exact quote last; its provider timestamp has a separate 60-second limit.`);
   const stops=fresh&&!busy?batch.trigger_stops:null;
+  renderShortcuts(Array.isArray(stops?.rows)?stops.rows:[],now);
   const stopKey=stops||(!batch||busy?'empty':fresh?'older':'expired');
   if(stopsState!==stopKey){
    stopsState=stopKey;
@@ -199,21 +235,20 @@ export function mountOnDemandQuotePanel(doc,env){
   }
   input.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
   download.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
-  const {symbol,cutoff,timed,closed,stop}=stockWindow(now,fresh);
-  const canReview=!busy&&fresh&&(technical()?!!stop?.technical_bar_end&&stop.screened===0&&stop.published===0:stops?.rows?.some(x=>x.passed===true&&x.screened===0&&x.published===0));
+  const {symbol,cutoff,timed,closed,canReview,canImportQuote}=stockWindow(now,fresh);
   if(el('discovery-clock')){
    const left=Math.max(0,Math.ceil((cutoff-now)/1000));
-   txt('discovery-clock',busy||!timed?'':closed?
+   txt('discovery-clock',busy||(!fresh&&!timed)?'':closed?
     'Stock window closed or unavailable. Load a fresh scan.':
-    symbol+' stock window '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+
+    !canReview?(symbol?'This ticker is unavailable for the selected test. Check the trigger list.':'Enter a triggered ticker to check the stock window.'):
+    !timed?'':symbol+' stock window '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+
      ' left. The 60-second quote limit starts at the provider timestamp.');
   }
-  if(alpaca)alpaca.disabled=!canReview||closed;
+  if(alpaca)alpaca.disabled=!canReview;
   const discoveryDownload=el('alpaca-download');
-  if(discoveryDownload)discoveryDownload.disabled=!canReview||!discovery||closed||!el('alpaca-exact')?.value;
+  if(discoveryDownload)discoveryDownload.disabled=!canReview||!discovery||!el('alpaca-exact')?.value;
   if(localEvidence)reviewLocal(localEvidence);
-  if(manual)manual.disabled=!canReview||closed||((technical()||requestedDiscovery||timed)&&(!request||discoveryDownload?.disabled||
-    request.occ!==el('alpaca-exact')?.value));
+  if(manual)manual.disabled=!canImportQuote;
   txt('result',labels[res.status]);
   el('details').hidden=!res.quote&&!res.reasons;
   txt('clocks',res.quote?`Provider time ${res.quote.observed_at}; receipt ${res.quote.received_at}. Delta group: ${res.quote.delta_check}. A separate Greek timestamp is not supplied.`:
@@ -264,10 +299,21 @@ export function mountOnDemandQuotePanel(doc,env){
   }finally{if(version===importVersion)render();}
  };
  if(manual){
+  // A native file dialog can outlive its original scan or pinned request.
+  // Retain just the selection generation until change/cancel, never a file.
+  const pickers=new Map();
   for(const [input,label] of [[alpaca,'Identities'],[manual,'Quote']]){
    if(!input)continue;
-   input.onclick=()=>mark(label+' · file selection requested');
-   input.oncancel=()=>mark(label+' · selection canceled or unchanged');
+   input.onclick=event=>{
+    render();
+    if(input.disabled){event?.preventDefault();return;}
+    pickers.set(input,manualToken);
+    mark(label+' · file selection requested');
+   };
+   input.oncancel=()=>{
+    if(pickers.get(input)===manualToken)mark(label+' · selection canceled or unchanged');
+    pickers.delete(input);
+   };
   }
   const snapshotPath='https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/test/post-20261119/data/market-dashboard-today.json';
   const stockSnapshot=async(revision)=>{
@@ -285,10 +331,26 @@ export function mountOnDemandQuotePanel(doc,env){
   // A file picker can outlive the bar, even if the timer was suspended.
   // Recheck the same deadline as the UI before reading and after each await.
   const expiredMessage='Stock window closed. Load a fresh test scan before selecting a new file.';
+  function takeSelection(input){
+   const opened=pickers.get(input);
+   pickers.delete(input);
+   if(opened!==undefined&&opened!==manualToken){
+    input.value='';
+    return null;
+   }
+   return input.files?.[0];
+  }
   function acceptTransfer(input,version,current){
    if(version!==manualToken||current!==batch||busy)return false;
    const now=env.now();
-   if(scanIsFresh(current,now)&&!stockWindow(now,true).closed)return true;
+   const fresh=scanIsFresh(current,now),windowState=stockWindow(now,fresh);
+   if(fresh&&!windowState.closed){
+    if(input===alpaca?windowState.canReview:windowState.canImportQuote)return true;
+    input.value='';
+    mark('Selection unavailable · transfer discarded');
+    render();
+    return false;
+   }
    mark('Stock window closed · transfer discarded');
    clearDiscovery();
    txt('manual-fallback-result',expiredMessage);
@@ -297,6 +359,7 @@ export function mountOnDemandQuotePanel(doc,env){
   }
   const launch=btn.onclick;btn.onclick=async()=>{clearDiscovery();await launch();};
   for(const id of ['manual-symbol','manual-expiry','qa-purpose'])if(el(id))el(id).onchange=clearDiscovery;
+  if(el('manual-symbol'))el('manual-symbol').oninput=clearDiscovery;
   for(const id of ['manual-min','manual-max'])el(id).onchange=()=>{if(localEvidence)render();else reset();};
   const exactSelection=el('alpaca-exact'),exactDownload=el('alpaca-download');
   const resetRequest=()=>{
@@ -320,8 +383,9 @@ export function mountOnDemandQuotePanel(doc,env){
    catch{txt('manual-fallback-result','Select an exact contract on a fresh test scan.');}
   };
   if(alpaca)alpaca.onchange=async()=>{
-   const local=alpaca.files?.[0],version=++manualToken,current=batch;
+   const local=takeSelection(alpaca);
    if(!local)return;
+   const version=++manualToken,current=batch;
    mark('Identities · file received');
    if(!acceptTransfer(alpaca,version,current))return;
    request=null;requestedDiscovery=true;discovery=null;pinnedStock=null;localEvidence=null;manual.value='';if(exactSelection)exactSelection.replaceChildren();if(el('alpaca-identity-rows'))el('alpaca-identity-rows').replaceChildren();render();
@@ -412,8 +476,9 @@ export function mountOnDemandQuotePanel(doc,env){
     return details;
   };
   manual.onchange=async()=>{
-   const selection=manual.files?.[0],version=++manualToken,current=batch;
+   const selection=takeSelection(manual);
    if(!selection)return;
+   const version=++manualToken,current=batch;
    mark('Quote · file received');
    if(!acceptTransfer(manual,version,current))return;
    localEvidence=null;
