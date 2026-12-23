@@ -1,4 +1,5 @@
 // Synthetic browser workflow only; never contacts an actual broker.
+import {checkAlpacaTransfer} from './test-alpaca-transfer-ui.mjs';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
@@ -9,6 +10,7 @@ const server=createServer(async(req,res)=>{try{const path=new URL(req.url,'http:
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));let browser;
 try{
  browser=await chromium.launch({headless:true});
+ await checkAlpacaTransfer(browser);
  for(const width of [390,1280]){
   const page=await browser.newPage({viewport:{width,height:844}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.clock.install({time:new Date('2026-11-20T15:00:00Z')});

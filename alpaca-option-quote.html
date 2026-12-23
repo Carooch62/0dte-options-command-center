@@ -59,7 +59,8 @@ p,li{line-height:1.5} #details{overflow-wrap:anywhere} [hidden]{display:none!imp
 <p>Only for a fresh test stock trigger whose option source failed or is explicitly deferred to on-demand discovery. Import an exact quote-only file tied to this scan. It stays in this tab. This does not start broker polling or produce a scanner suggestion.</p>
 <label for="qa-purpose">Test purpose</label><select id="qa-purpose"><option value="strict">Strict strategy qualification (default)</option><option value="technical_transfer_only">Technical transport only (no recommendation or session credit)</option></select>
 <p>Technical-only mode can test one genuine fresh crossing without requiring a catalyst or momentum qualification. It does not count toward 5/5, change production, or authorize any trade.</p>
-<label for="manual-symbol">Triggered ticker</label><input id="manual-symbol" maxlength="10" autocomplete="off">
+<div id="trigger-shortcuts" role="group" aria-label="Current triggers that passed stock checks" hidden></div>
+<label for="manual-symbol">Triggered ticker</label><input id="manual-symbol" aria-describedby="discovery-clock" maxlength="10" autocomplete="off">
 <p id="discovery-clock" role="timer"></p>
 <label for="manual-expiry">Expiration</label><select id="manual-expiry"><option value="today">Same day</option><option value="week">1–7 days</option></select>
 <label for="manual-min">Minimum ask</label><input id="manual-min" type="number" min="0" step=".01" value=".10">
@@ -71,5 +72,5 @@ p,li{line-height:1.5} #details{overflow-wrap:anywhere} [hidden]{display:none!imp
 <label for="manual-fallback-file">Import fallback quote-only JSON</label><input id="manual-fallback-file" type="file" accept=".json,application/json" disabled>
 <p id="manual-fallback-result" role="status">Select a fresh test scan and import a private quote-only file.</p>
 </section></div>
-<script type="module" src="./alpaca-quote-panel.js?v=20261223-strict"></script>
+<script type="module" src="./alpaca-quote-panel.js?v=20261223-picker"></script>
 </main></body></html>

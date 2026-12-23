@@ -326,3 +326,93 @@ test('strict review separates a range miss from a quote rejection and protects m
  assert.doesNotMatch(p.message(),/volume below|spread exceeds/i);
  assert.equal(p.calls.length,2);
 });
+
+test('a qualifying neighbor cannot unlock either file picker for the selected ticker',async()=>{
+ const original=packet.batch.trigger_stops.rows[0];
+ for(const rows of [[original],[original,{...original,ticker:'OTHER',passed:false}],
+   [original,{...original,ticker:'OTHER',screened:1}],[original,{...original,ticker:'OTHER',published:1}],
+   [original,{...original,ticker:'OTHER'},{...original,ticker:'OTHER'}]]){
+  const p=await panel({...packet,batch:{...batch,trigger_stops:{...batch.trigger_stops,rows}}});
+  p.get('manual-symbol').value='OTHER';p.get('manual-symbol').onchange();
+  for(const id of ['alpaca-discovery-file','manual-fallback-file']){
+   const input=p.get(id);
+   assert.equal(input.disabled,true);
+   let reads=0;
+   input.files=[{size:1,text:async()=>{reads++;return '{}';}}];
+   await input.onchange();
+   assert.equal(reads,0);
+  }
+  assert.equal(p.calls.length,1);
+ }
+});
+
+test('a picker cannot carry a file into a new selection or a reloaded scan',async()=>{
+ for(const change of ['ticker','reload','purpose','expiry','request']){
+  const p=await panel();
+  if(change==='request'){await p.discover();p.request();}
+  const input=p.get(change==='request'?'manual-fallback-file':'alpaca-discovery-file');
+  input.onclick();
+  if(change==='reload')await p.get('load').onclick();
+  else if(change==='request'){p.advance(11000);p.request();}
+  else{
+   const node=p.get(({ticker:'manual-symbol',purpose:'qa-purpose',expiry:'manual-expiry'})[change]);
+   const prior=node.value;
+   node.value=({ticker:'OTHER',purpose:'technical_transfer_only',expiry:'today'})[change];node.onchange();
+   node.value=prior;node.onchange();
+  }
+  const count=p.calls.length;
+  let reads=0;
+  input.files=[{size:100,text:async()=>{reads++;return JSON.stringify(discovery);}}];
+  await input.onchange();
+  assert.equal(reads,0,change);
+  assert.equal(p.calls.length,count);
+  assert.doesNotMatch(timing(p),/FIX|261218|test-42/);
+ }
+});
+
+test('a suspended picker click checks expiry immediately and never starts late',async()=>{
+ const p=await panel();
+ p.advance(480001,false);
+ let stopped=false;
+ p.get('alpaca-discovery-file').onclick({preventDefault(){stopped=true;}});
+ assert.equal(stopped,true);
+ assert.equal(p.get('alpaca-discovery-file').disabled,true);
+ assert.doesNotMatch(timing(p),/file selection requested/);
+});
+
+test('a prepared, canceled and reopened picker still accepts one timely exact receipt',async()=>{
+ const p=await panel(),identities=p.get('alpaca-discovery-file'),quote=p.get('manual-fallback-file');
+ p.get('manual-symbol').onchange();
+ identities.onclick();identities.oncancel();identities.onclick();
+ await p.discover();
+ assert.equal(quote.disabled,true);
+ let reads=0;
+ quote.files=[{size:1,text:async()=>{reads++;return '{}';}}];
+ await quote.onchange();
+ assert.equal(reads,0);
+ p.request();quote.onclick();p.advance(14000);
+ await p.quote(observation(101));
+ assert.match(p.message(),/1 matched/);
+ assert.equal(p.calls.length,2);
+});
+
+test('the strict shortcut uses a current ticker without a lookup and disappears on expiry',async()=>{
+ const p=await panel(),box=p.get('trigger-shortcuts');
+ let buttons;
+ box.replaceChildren=(...nodes)=>{buttons=nodes;};
+ p.get('manual-symbol').value='';
+ p.get('qa-purpose').value='technical_transfer_only';p.get('qa-purpose').onchange();
+ assert.equal(box.hidden,true);
+ p.get('qa-purpose').value='strict';p.get('qa-purpose').onchange();
+ assert.equal(buttons.length,1);
+ assert.equal(buttons[0].textContent,'Use FIX');
+ buttons[0].onclick();
+ assert.equal(p.get('manual-symbol').value,'FIX');
+ assert.equal(p.get('alpaca-discovery-file').disabled,false);
+ assert.equal(p.get('manual-fallback-file').disabled,true);
+ assert.equal(p.calls.length,1);
+ assert.equal(p.downloads.length,0);
+ p.advance(480001);
+ assert.equal(box.hidden,true);
+ assert.equal(buttons.length,0);
+});
