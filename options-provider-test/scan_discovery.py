@@ -31,7 +31,10 @@ def needs_on_demand(batch, snapshot, row):
         and row.get("chain_stop_reason") == "DEFERRED_TO_ALPACA_ON_DEMAND"
         and row.get("options") == [])
 
-def request_for_scan(packet, snapshot, revision, source_commit, ticker, mode, now):
+def request_for_scan(packet, snapshot, revision, source_commit, ticker, mode, now, purpose='strict'):
+    if purpose not in {'strict', 'technical_transfer_only'}:
+        raise ValueError('Unknown test purpose')
+    technical = purpose == 'technical_transfer_only'
     batch, health = packet["batch"], packet["health"]
     sc = snapshot["scan_id"]
     if not (
@@ -54,11 +57,23 @@ def request_for_scan(packet, snapshot, revision, source_commit, ticker, mode, no
     row, stop = rows[0], stops[0]
     end = timestamp(row["bar_end"])
     cutoff = min(end + timedelta(minutes=8), close)
+    stock_ok = row["setup_qualified"] is True and stop["passed"] is True
+    if technical:
+        stock_ok = (
+            re.fullmatch(r"test-[0-9]+", sc)
+            and row.get("trigger_crossed") is True
+            and row.get("qualification_checks", {}).get("current_session_data") is True
+            and row.get("qualification_checks", {}).get("direction_confirmed") is True
+            and isinstance(row.get("setup_qualified"), bool)
+            and stop.get("passed") is row["setup_qualified"]
+            and snapshot.get("option_route") == row.get("option_route") == "ALPACA_ON_DEMAND"
+            and row["chain_status"] == "NOT_SCANNED"
+        )
     if not (start <= end <= generated <= now <= cutoff and now < close
             and row["execution_state"] in {"TRIGGERED", "CONFIRMED"}
-            and row["setup_qualified"] is True and row["bar_complete"] is True
+            and stock_ok and row["bar_complete"] is True
             and row["direction"] in {"UP", "DOWN"}
-            and needs_on_demand(batch, snapshot, row) and stop["passed"] is True
+            and needs_on_demand(batch, snapshot, row)
             and stop["screened"] == 0 and stop["published"] == 0):
         raise ValueError("No fresh qualifying trigger needing discovery")
     price = Decimal(str(row["price"]))
@@ -67,11 +82,11 @@ def request_for_scan(packet, snapshot, revision, source_commit, ticker, mode, no
     today = now.astimezone(ET).date()
     first, last = (today, today) if mode == "today" else (today+timedelta(days=1), today+timedelta(days=7))
     return ({"scan_id":sc, "revision":revision, "source_commit":source_commit, "generated_at":snapshot["generated_at"],
-             "bar_end":row["bar_end"], "ticker":ticker, "mode":mode}, cutoff,
+             "bar_end":row["bar_end"], "ticker":ticker, "mode":mode, **({"purpose":purpose} if technical else {})}, cutoff,
             ("call" if row["direction"] == "UP" else "put"), price, first, last)
 
-def build(packet, snapshot, revision, source_commit, ticker, mode, fetch, clock):
-    origin, cutoff, side, price, start, end = request_for_scan(packet, snapshot, revision, source_commit, ticker, mode, clock())
+def build(packet, snapshot, revision, source_commit, ticker, mode, fetch, clock, purpose='strict'):
+    origin, cutoff, side, price, start, end = request_for_scan(packet, snapshot, revision, source_commit, ticker, mode, clock(), purpose)
     def fetch_before_cutoff(token):
         if clock() >= cutoff:
             raise ValueError("Stock bar expired during discovery")
@@ -81,6 +96,8 @@ def build(packet, snapshot, revision, source_commit, ticker, mode, fetch, clock)
     if finished >= cutoff:
         raise ValueError("Stock bar expired during discovery")
     result["scan"] = {**origin, "discovered_at":finished.isoformat()}
+    if purpose == "technical_transfer_only":
+        result["format"] = "alpaca-technical-discovery-v1"
     return result
 
 def main():
@@ -88,6 +105,7 @@ def main():
     parser.add_argument("--checkout", required=True, type=Path)
     parser.add_argument("--ticker", required=True)
     parser.add_argument("--mode", choices=("today","week"), required=True)
+    parser.add_argument("--purpose", choices=("strict","technical_transfer_only"), default="strict")
     a = parser.parse_args()
     key, secret = os.getenv("APCA_API_KEY_ID"), os.getenv("APCA_API_SECRET_KEY")
     if not (key and secret):
@@ -109,7 +127,7 @@ def main():
         script = "const f=require('node:fs'),c=require('node:crypto');process.stdout.write('sha256:'+c.createHash('sha256').update(JSON.stringify(JSON.parse(f.readFileSync(0,'utf8')))).digest('hex'));"
         revision = subprocess.check_output(["node","-e",script],input=packet,timeout=5).decode()
         out = build(json.loads(packet), json.loads(snapshot), revision, source_commit,
-                    a.ticker.upper(), a.mode, fetch, lambda: datetime.now(UTC))
+                    a.ticker.upper(), a.mode, fetch, lambda: datetime.now(UTC), a.purpose)
     except (OSError, ValueError, KeyError, TypeError, InvalidOperation, subprocess.SubprocessError) as e:
         parser.exit(1, "Discovery not available: "+type(e).__name__+"\n")
     print(json.dumps(out, sort_keys=True))
