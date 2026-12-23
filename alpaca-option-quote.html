@@ -31,6 +31,11 @@ p,li{line-height:1.5} #details{overflow-wrap:anywhere} [hidden]{display:none!imp
 <label for="contract">Contract</label><select id="contract" disabled><option value="">Load a test scan first</option></select>
 <button id="download" type="button" disabled>Download exact contract for quote lookup</button>
 <p id="scan-status" role="status"></p>
+<details>
+<summary>Scan and transfer timing</summary>
+<p>Times are UTC. Each interval starts at the previous event. A file selection request records the click. The browser can still be waiting for a file or permission. Only this tab keeps the last 24 events.</p>
+<pre id="transfer-timing" style="white-space:pre-wrap;overflow-wrap:anywhere">Load a scan to start.</pre>
+</details>
 <p id="stock-clock" role="timer" aria-live="off"></p>
 </section>
 <section>
@@ -63,5 +68,5 @@ p,li{line-height:1.5} #details{overflow-wrap:anywhere} [hidden]{display:none!imp
 <label for="manual-fallback-file">Import fallback quote-only JSON</label><input id="manual-fallback-file" type="file" accept=".json,application/json" disabled>
 <p id="manual-fallback-result" role="status">Select a fresh test scan and import a private quote-only file.</p>
 </section></div>
-<script type="module" src="./alpaca-quote-panel.js?v=20261222-late-file"></script>
+<script type="module" src="./alpaca-quote-panel.js?v=20261223-timing"></script>
 </main></body></html>

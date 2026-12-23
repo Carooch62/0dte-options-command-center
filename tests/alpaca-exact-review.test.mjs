@@ -40,6 +40,7 @@ async function panel(publication=packet,tabStorage){
   hostname:'0dte-options-command-center-test.h69htk56cq.workers.dev',
   tabStorage,now:()=>start+clock,setInterval:f=>{tick=f;},download:f=>downloads.push(f),
   fetch:async(url,opts)=>{assert.equal(opts.body,undefined);calls.push(url);
+   if(typeof publication==='function')return publication(url);
    return Response.json(url.endsWith('isolated-quote-packet.json')?publication:stock);}});
  await get('load').onclick();
  for(const [k,v] of Object.entries({symbol:'FIX',expiry:'week',min:'.10',max:'1.00'}))get('manual-'+k).value=v;
@@ -227,4 +228,66 @@ test('a quote read crossing the stock deadline clears its pending request',async
  assert.equal(input.disabled,true);
  assert.equal(p.get('alpaca-download').disabled,true);
  assert.equal(p.get('alpaca-exact').value,'');
+});
+
+const timing=p=>p.get('transfer-timing').textContent;
+test('only an explicit stale response advises waiting for a new scan',async()=>{
+ const p=await panel(()=>Response.json({code:'STALE',error:'ignored'},{status:503}));
+ assert.match(p.get('scan-status').textContent,/scan is stale/);
+ assert.match(timing(p),/reported a stale scan/);
+ assert.doesNotMatch(timing(p),/ignored|file received/);
+ assert.equal(p.get('alpaca-discovery-file').disabled,true);
+ assert.equal(p.calls.length,2);
+ let count=0;
+ const q=await panel(()=>++count===1?Response.json({code:'STALE'},{status:503}):new Response('bad',{status:503}));
+ assert.doesNotMatch(q.get('scan-status').textContent,/stale/);
+ assert.match(timing(q),/unavailable/);
+});
+test('picker delay, read, stock fetch and quote review are distinct with no private content',async()=>{
+ const p=await panel(),input=p.get('alpaca-discovery-file');
+ input.onclick();
+ p.advance(11000);
+ input.files=[{name:'sensitive-name',size:100,text:async()=>{p.advance(11125);return JSON.stringify(discovery);}}];
+ await input.onchange();
+ p.request();
+ p.advance(14000);
+ p.get('manual-fallback-file').onclick();
+ await p.quote(observation(101));
+ const events=timing(p);
+ assert.match(events,/18:20:10.000Z.*selection requested[\s\S]+file received \(\+1000 ms\)/);
+ assert.match(events,/read complete \(\+125 ms\)[\s\S]+snapshot requested[\s\S]+snapshot received[\s\S]+Identities displayed/);
+ assert.match(events,/Exact request pinned[\s\S]+Quote · read complete[\s\S]+Using pinned stock[\s\S]+review finished/);
+ assert.doesNotMatch(events,/sensitive-name|FIX|test-42|2026-12-18|22222222|0\.26/);
+ assert.equal(p.calls.length,2);
+ assert.match(p.message(),/1 matched/);
+});
+test('a picker returning after expiry shows the wait, without a file read or lookup',async()=>{
+ const p=await panel();
+ p.get('alpaca-discovery-file').onclick();
+ p.advance(1061000,false);
+ await p.discover();
+ assert.match(timing(p),/file received \(\+1051000 ms\)[\s\S]+transfer discarded/);
+ assert.doesNotMatch(timing(p),/reading file|snapshot requested/);
+ assert.equal(p.calls.length,1);
+});
+test('cancel and reset keep timing bounded to the current scan',async()=>{
+ const p=await panel();
+ const input=p.get('alpaca-discovery-file');
+ for(let i=0;i<20;i++){input.onclick();input.oncancel();}
+ assert.equal(timing(p).split('\n').length,24);
+ assert.match(timing(p),/canceled/);
+ await p.get('load').onclick();
+ assert.doesNotMatch(timing(p),/selection/);
+ assert.equal(timing(p).split('\n').length,2);
+});
+test('a superseded read cannot append events to a new scan',async()=>{
+ const p=await panel(),input=p.get('alpaca-discovery-file');
+ let resolve;
+ input.files=[{size:100,text:()=>new Promise(r=>{resolve=r;})}];
+ const read=input.onchange();
+ assert.match(timing(p),/reading file/);
+ await p.get('load').onclick();
+ const after=timing(p);
+ resolve(JSON.stringify(discovery));await read;
+ assert.equal(timing(p),after);
 });
