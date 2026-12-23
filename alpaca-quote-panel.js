@@ -91,9 +91,29 @@ export function mountOnDemandQuotePanel(doc,env){
   }catch{/* Storage can be blocked. Keep the existing in-memory checks. */}
   return null;
  }
+ // Record only fixed stage names. No file metadata, identifiers, or provider data.
+ const history=[];
+ let previousTime=null,stalePacket=false;
+ function mark(stage){
+  const target=el('transfer-timing');
+  if(!target)return;
+  const at=env.now();
+  if(!Number.isFinite(new Date(at).getTime()))return;
+  const delta=previousTime===null?'':at<previousTime?' (clock changed)':' (+'+(at-previousTime)+' ms)';
+  previousTime=at;
+  history.push(new Date(at).toISOString().slice(11)+'  '+stage+delta);
+  if(history.length>24)history.shift();
+  target.textContent=history.join('\n');
+ }
  const load=isolatedPacketLoader(async path=>{
+  stalePacket=false;
   const reply=await env.fetch(path,{cache:'no-store',signal:AbortSignal.timeout(12000)});
-  if(!reply.ok)throw Error('No current isolated regular-session scan is available.');
+  if(!reply.ok){
+   if(reply.status===503){
+    try{stalePacket=(await reply.json())?.code==='STALE';}catch{/* Unknown failure stays unavailable. */}
+   }
+   throw Error('No current isolated regular-session scan is available.');
+  }
   return reply.json();
  },env.now);
  const txt=(id,s)=>{const target=el(id);if(target.textContent!==s)target.textContent=s;};
@@ -164,11 +184,14 @@ export function mountOnDemandQuotePanel(doc,env){
  }
  btn.onclick=async()=>{
   if(busy)return;
+  history.length=0;previousTime=null;
+  mark('Scan requested');
   busy=true;btn.disabled=true;importVersion++;evidence=null;input.value='';render();
   txt('import-status','');txt('scan-status','Loading latest isolated scan…');
   try{
    const next=await load(batch??priorScan());if(!scanIsFresh(next,env.now()))throw Error('No current isolated regular-session scan is available.');
    batch=next;const opts=quoteSubjects(batch);
+   mark('Current scan loaded');
    try{
     env.tabStorage?.setItem(markerKey,JSON.stringify({scan_id:batch.scan_id,generated_at:batch.generated_at}));
    }catch{/* The loaded scan remains protected until this page is closed. */}
@@ -177,7 +200,11 @@ export function mountOnDemandQuotePanel(doc,env){
    select.disabled=!opts.length;
    txt('scan-status',`Scan ${batch.scan_id} · ${opts.length} available in the bounded test batch.`);
   }catch{
-   batch=null;select.replaceChildren();select.disabled=true;txt('scan-status','No current matching isolated scan is available. During market hours, try again after the next completed 5-minute bar.');
+   batch=null;select.replaceChildren();select.disabled=true;
+   mark(stalePacket?'Dashboard reported a stale scan':'Current scan unavailable');
+   txt('scan-status',stalePacket?
+    'The test scan is stale. Wait for a new isolated scan to publish, then load it before selecting any files.':
+    'No current matching isolated scan is available. During market hours, try again after the next completed 5-minute bar.');
   }finally{busy=false;btn.disabled=false;render();}
  };
  select.onchange=()=>{importVersion++;evidence=null;input.value='';txt('import-status','');render();};
@@ -199,6 +226,11 @@ export function mountOnDemandQuotePanel(doc,env){
   }finally{if(version===importVersion)render();}
  };
  if(manual){
+  for(const [input,label] of [[alpaca,'Identities'],[manual,'Quote']]){
+   if(!input)continue;
+   input.onclick=()=>mark(label+' · file selection requested');
+   input.oncancel=()=>mark(label+' · selection canceled or unchanged');
+  }
   const snapshotPath='https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/test/post-20261119/data/market-dashboard-today.json';
   const stockSnapshot=async(revision)=>{
    const path=revision&&/^[a-f0-9]{40}$/.test(revision)?snapshotPath.replace('test/post-20261119',revision):snapshotPath;
@@ -219,6 +251,7 @@ export function mountOnDemandQuotePanel(doc,env){
    if(version!==manualToken||current!==batch||busy)return false;
    const now=env.now();
    if(scanIsFresh(current,now)&&!stockWindow(now,true).closed)return true;
+   mark('Stock window closed · transfer discarded');
    clearDiscovery();
    txt('manual-fallback-result',expiredMessage);
    if(input===alpaca)txt('alpaca-discovery-result',expiredMessage);
@@ -242,6 +275,7 @@ export function mountOnDemandQuotePanel(doc,env){
     const option=file.candidates[0].options[0];
     env.download(file);
     request={at,occ,ticker:c.symbol,mode:c.mode,option};
+    mark('Exact request pinned in this tab');
     txt('manual-fallback-result','Import one fresh Robinhood quote for '+occ+'.');
     render();
    }
@@ -249,20 +283,27 @@ export function mountOnDemandQuotePanel(doc,env){
   };
   if(alpaca)alpaca.onchange=async()=>{
    const local=alpaca.files?.[0],version=++manualToken,current=batch;
-   if(!local||!acceptTransfer(alpaca,version,current))return;
+   if(!local)return;
+   mark('Identities · file received');
+   if(!acceptTransfer(alpaca,version,current))return;
    request=null;requestedDiscovery=true;discovery=null;pinnedStock=null;localEvidence=null;manual.value='';if(exactSelection)exactSelection.replaceChildren();if(el('alpaca-identity-rows'))el('alpaca-identity-rows').replaceChildren();render();
    txt('manual-fallback-result','Checking the discovery file against the stock scan…');
    try{
     if(local.size>100000)throw Error();
+    mark('Identities · reading file');
     const content=await local.text();
+    if(version===manualToken)mark('Identities · read complete');
     if(!acceptTransfer(alpaca,version,current))return;
     const candidate=JSON.parse(content),choice=filters();
     if(candidate.scan?.revision!==current?.scan_revision||!(/^[a-f0-9]{40}$/.test(candidate.scan?.source_commit||'')))
      throw Error('DISCOVERY_SCAN_MISMATCH');
+    mark('Pinned stock snapshot requested');
     const stock=await stockSnapshot(candidate.scan.source_commit);
+    if(version===manualToken)mark('Pinned stock snapshot received');
     if(!acceptTransfer(alpaca,version,current))return;
     const h=buildDiscoveryHandoff(current,stock,candidate,choice.symbol,choice.mode,env.now());
     if(!h.offers.length){
+     mark('No matching identity');
      txt('alpaca-discovery-result',h.complete?'No exact discovery identity matches this selection.':'Discovery was incomplete; no matching identity was present in the sample.');return;
     }
     discovery=candidate;pinnedStock=stock;
@@ -273,9 +314,11 @@ export function mountOnDemandQuotePanel(doc,env){
     if(identityRows)identityRows.replaceChildren(...h.offers.map(o=>{
      const li=doc.createElement('li');li.textContent=o.ticker+' · '+o.expiry+' · '+o.side.toUpperCase()+' $'+o.strike;return li;
     }));
+    mark('Identities displayed');
     txt('alpaca-discovery-result',h.offers.length+' discovery identities loaded. Select a contract and download its request.');
     txt('manual-fallback-result','Download the request before fetching the exact Robinhood quote.');
    }catch{
+    if(version===manualToken)mark('Identity import failed');
     if(version===manualToken)txt('alpaca-discovery-result','Could not match the discovery identities to a fresh qualifying test trigger.');
    }finally{if(version===manualToken){
     if(!discovery)txt('manual-fallback-result','Load a matching discovery file before importing quotes.');
@@ -320,23 +363,34 @@ export function mountOnDemandQuotePanel(doc,env){
   };
   manual.onchange=async()=>{
    const selection=manual.files?.[0],version=++manualToken,current=batch;
-   if(!selection||!acceptTransfer(manual,version,current))return;
+   if(!selection)return;
+   mark('Quote · file received');
+   if(!acceptTransfer(manual,version,current))return;
    localEvidence=null;
    const importedAt=env.now();
    txt('manual-fallback-result','Checking the imported quote file…');
    try{
     if(selection.size>1000000)throw Error();
+    mark('Quote · reading file');
     const content=await selection.text();
+    if(version===manualToken)mark('Quote · read complete');
     if(!acceptTransfer(manual,version,current))return;
     const file=JSON.parse(content);
     // Only the public, isolated stock snapshot is fetched. The file never leaves this tab.
     // For Alpaca, bind the stock snapshot before the short Robinhood quote window starts.
     if(requestedDiscovery&&!discovery){txt('manual-fallback-result','Load a matching discovery file first.');return;}
+    mark(discovery?'Using pinned stock snapshot':'Stock snapshot requested');
     const stock=discovery?pinnedStock:await stockSnapshot();
     if(!acceptTransfer(manual,version,current))return;
     localEvidence={file,stock,current,importedAt};
     reviewLocal(localEvidence);
-   }catch{if(version===manualToken)txt('manual-fallback-result','Could not check this file against the latest isolated scan.');}
+    mark('Quote review finished · see result');
+   }catch{
+    if(version===manualToken){
+     mark('Quote import failed');
+     txt('manual-fallback-result','Could not check this file against the latest isolated scan.');
+    }
+   }
   };
  }
  // Only reevaluate local freshness; never fetch or poll in the background.
