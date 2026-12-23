@@ -6,6 +6,18 @@ import {scanIsFresh,stockBarDeadline,quoteSubjects,exactQuoteRequestFile,acceptO
 const labels={
  SCAN_NOT_CURRENT:'Load a fresh test scan',NO_EXACT_SELECTION:'Select the exact contract',BAR_NOT_CURRENT:'The stock bar is no longer current',
  QUOTE_NOT_IMPORTED:'No quote imported for review',QUOTE_NOT_VERIFIED:'Quote not verified',FRESH_QUOTE_MATCHED:'Fresh imported quote matched'};
+// Only fixed descriptions may reach the in-tab timeline. Never copy provider fields.
+const technicalReasons={
+ WIDE_SPREAD:'bid–ask spread exceeds the allowed limit',
+ STALE_QUOTE:'quote older than 60 seconds', INVALID_QUOTE_CLOCK:'inconsistent quote timestamps',
+ QUOTE_PREDATES_SCAN:'quote predates the scan', INVALID_BOOK:'invalid bid or ask',
+ MISSING_OR_ZERO_SIZE:'missing or zero bid or ask size', SIGNED_DELTA_UNAVAILABLE:'delta unavailable',
+ THETA_UNAVAILABLE:'theta unavailable', QUOTE_ID_MISMATCH:'quote identity mismatch',
+ NONSTANDARD_OR_UNKNOWN_MULTIPLIER:'nonstandard or unknown multiplier',
+ CONTRACT_NOT_ACTIVE:'inactive contract', DEADLINE_UNKNOWN_OR_PASSED:'unknown or expired contract deadline',
+ CONFLICTING_QUOTE_OBSERVATIONS:'conflicting observations', AMBIGUOUS_CONTRACT:'ambiguous contract',
+ NO_CONTRACT_MATCH:'no matching contract', QUOTE_NOT_TIED_TO_THIS_SCAN:'quote belongs to another scan'
+};
 const stopLabels={VOLUME:'volume below 20 contracts',SPREAD:'spread limit',BOOK_OR_STRIKE:'unusable quote or too far from the stock price',
  EXPIRY:'outside 0–14 days',SIDE:'wrong direction',ASK:'no valid ask',DELTA:'delta outside the allowed range',IDENTITY:'invalid contract identity'};
 export function triggerStopText(row){
@@ -354,10 +366,11 @@ export function mountOnDemandQuotePanel(doc,env){
     if(technical()){
      if(!discovery||!request||request.purpose!=='technical_transfer_only'){txt('manual-fallback-result','Load and pin technical-only discovery first.');return;}
      const t=reviewTechnicalHandoff(current,stock,discovery,file,choice.symbol,choice.mode,request.file,request.at,choice.range,env.now());
+     const reasons=(t.reasons||[]).filter(k=>Object.hasOwn(technicalReasons,k)).map(k=>technicalReasons[k]).join(' · ');
      txt('manual-fallback-result',t.status==='TECHNICAL_QUOTE_MATCHED'?
       'TECHNICAL ONLY: 1 exact fresh quote matched. '+t.priceMatches+' in ask range. Not a scanner recommendation; no strategy qualification or 5/10/15 credit.':
-      'TECHNICAL ONLY: quote not verified ('+t.status+'). No qualifying session credit.');
-     return;
+      'TECHNICAL ONLY: quote not verified ('+(reasons||t.status)+'). No qualifying session credit.');
+     return reasons;
     }
     const r=discovery?reviewDiscoveryHandoff(current,stock,discovery,file,choice.symbol,choice.mode,choice.range,env.now()):
       reviewManualFallback(current,stock,file,choice.symbol,choice.mode,choice.range,env.now());
@@ -393,8 +406,9 @@ export function mountOnDemandQuotePanel(doc,env){
     const stock=discovery?pinnedStock:await stockSnapshot();
     if(!acceptTransfer(manual,version,current))return;
     localEvidence={file,stock,current,importedAt};
-    reviewLocal(localEvidence);
-    mark('Quote review finished · see result');
+    // Keep the initial reason even when a later clock tick expires the quote.
+    const reasons=reviewLocal(localEvidence);
+    mark(reasons?'Quote review finished · technical only · '+reasons:'Quote review finished · see result');
    }catch{
     if(version===manualToken){
      mark('Quote import failed');
