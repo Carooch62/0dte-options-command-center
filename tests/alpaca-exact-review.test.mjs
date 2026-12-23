@@ -291,3 +291,38 @@ test('a superseded read cannot append events to a new scan',async()=>{
  resolve(JSON.stringify(discovery));await read;
  assert.equal(timing(p),after);
 });
+
+test('strict review keeps the initial volume, spread and ask failures when a quote expires',async()=>{
+ const p=await panel();await p.discover();p.request();p.advance(14000);
+ const obs=observation(101);
+ Object.assign(obs.quote,{volume:0,bid_price:.15,ask_price:1.65});
+ await p.quote(obs);
+ assert.match(p.message(),/0 of 1 imported quotes passed/);
+ assert.match(p.message(),/volume below 20/i);
+ assert.match(p.message(),/bid.ask spread exceeds/i);
+ assert.match(p.message(),/ask above the selected maximum/i);
+ const history=timing(p);
+ assert.match(history,/review finished · strict · volume below 20/i);
+ assert.doesNotMatch(history,/technical only|FIX|1\.65|test-42|22222222/i);
+ p.advance(74000);
+ assert.match(p.message(),/more than 60 seconds old/);
+ assert.equal(timing(p),history);
+ assert.equal(p.calls.length,2);
+});
+test('strict review separates a range miss from a quote rejection and protects mismatches',async()=>{
+ const p=await panel();await p.discover();p.request();p.advance(14000);
+ const obs=observation(101);
+ Object.assign(obs.quote,{volume:20,bid_price:1.05,ask_price:1.10});
+ await p.quote(obs);
+ assert.match(p.message(),/1 of 1 imported quotes passed.*0 matched the ask range/);
+ assert.match(p.message(),/ask above the selected maximum/i);
+ assert.doesNotMatch(p.message(),/volume below|spread exceeds/i);
+ p.get('manual-max').value='1.10';p.advance(15000);
+ assert.match(p.message(),/1 matched the ask range/);
+ assert.doesNotMatch(p.message(),/ask above/i);
+ const sibling=observation(102);sibling.quote.volume=0;
+ await p.quote(sibling);
+ assert.match(p.message(),/does not match/);
+ assert.doesNotMatch(p.message(),/volume below|spread exceeds/i);
+ assert.equal(p.calls.length,2);
+});
