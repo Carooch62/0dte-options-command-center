@@ -6,7 +6,7 @@
 <style>
 :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10202b;color:#edf6fa}
 main{box-sizing:border-box;width:min(100%,44rem);margin:0 auto;padding:1.2rem} h1{font-size:1.7rem}
-a{color:#9bd8ff} section{background:#172d3b;border:1px solid #466072;border-radius:.9rem;margin:1rem 0;padding:1rem}
+a,summary{color:#9bd8ff} summary{cursor:pointer;padding:.6rem 0} section{background:#172d3b;border:1px solid #466072;border-radius:.9rem;margin:1rem 0;padding:1rem}
 label,button,select,input{display:block} button,select,input{box-sizing:border-box;width:100%;min-height:44px;font:inherit;margin:.5rem 0}
 p,li{line-height:1.5} #details{overflow-wrap:anywhere} [hidden]{display:none!important}
 </style>
@@ -17,6 +17,14 @@ p,li{line-height:1.5} #details{overflow-wrap:anywhere} [hidden]{display:none!imp
 <a href="/candidate-quotes">Back to test quotes</a>
 <h1>Verify an option quote</h1>
 <p>Check one exact option against a fresh test scan. This is an on-demand quote check, not a trade recommendation or streaming feed.</p>
+<details id="transfer-check">
+<summary>Check file transfer (optional)</summary>
+<p>Download a sample, then select that same file within 60 seconds. Use only the sample here. This checks the browser in this tab, even after hours. It does not verify a quote or start a scan.</p>
+<button id="transfer-start" type="button">Download test file</button>
+<label for="transfer-file">Select downloaded test file</label>
+<input id="transfer-file" type="file" accept=".json,application/json" disabled>
+<p id="transfer-status" role="status"></p>
+</details>
 <section>
 <h2>1. Pick the scanner contract</h2>
 <button id="load" type="button">Load latest test scan</button>
@@ -55,5 +63,5 @@ p,li{line-height:1.5} #details{overflow-wrap:anywhere} [hidden]{display:none!imp
 <label for="manual-fallback-file">Import fallback quote-only JSON</label><input id="manual-fallback-file" type="file" accept=".json,application/json" disabled>
 <p id="manual-fallback-result" role="status">Select a fresh test scan and import a private quote-only file.</p>
 </section></div>
-<script type="module" src="./alpaca-quote-panel.js?v=20261222-scan-reload"></script>
+<script type="module" src="./alpaca-quote-panel.js?v=20261222-transfer-check"></script>
 </main></body></html>

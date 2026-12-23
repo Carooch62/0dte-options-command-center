@@ -20,9 +20,57 @@ export function triggerStopText(row){
  const list=entries=>entries.map(([tag,n])=>`${n} ${stopLabels[tag]}`).join(', ');
  return 'Contract checks: '+(near.length?list(near)+(earlier.length?'; other rows dropped earlier ('+list(earlier)+')':''):list(earlier))+'. No contract reached quote review.';
 }
+// A synthetic round trip has no access to the scan, quote or storage.
+function mountTransferCheck(el,download,now){
+ const start=el('transfer-start'),input=el('transfer-file'),status=el('transfer-status');
+ if(!start||!input||!status)return ()=>{};
+ let pending=null;
+ function finish(message){
+  pending=null;
+  input.value='';
+  input.disabled=true;
+  status.textContent=message;
+ }
+ function expire(){
+  if(!pending)return;
+  const elapsed=now()-pending.started;
+  if(elapsed>=0&&elapsed<=60000)return elapsed;
+  finish('Transfer window closed. Download a new test file and try again.');
+ }
+ start.onclick=()=>{
+  finish('');
+  try{
+   const sample={format:'isolated-transfer-test-v1',id:crypto.randomUUID()};
+   pending={expected:JSON.stringify(sample,null,2),started:now()};
+   download(sample,'transfer');
+   input.disabled=false;
+   status.textContent='Waiting for the test file from this download.';
+  }catch{finish('Could not start the download. Check browser permissions and try again.');}
+ };
+ input.onchange=async()=>{
+  expire();
+  const attempt=pending,file=input.files?.[0];
+  if(!attempt||!file||input.disabled)return;
+  input.disabled=true;
+  status.textContent='Reading the test file…';
+  let matches=false;
+  try{
+   // The generated sample is ASCII. Reject other sizes before reading.
+   matches=file.size===attempt.expected.length&&await file.text()===attempt.expected;
+  }catch{/* Never show file contents or file names. */}
+  if(pending!==attempt)return;
+  const elapsed=expire();
+  if(!pending)return;
+  const seconds=(elapsed/1000).toFixed(1);
+  finish(matches?`Test file returned in ${seconds} seconds. Browser transfer only. No quote checked.`:
+   'Could not verify this sample. Download a new test file and select it here.');
+ };
+ return expire;
+}
 export function mountOnDemandQuotePanel(doc,env){
  if(env.hostname!=='0dte-options-command-center-test.h69htk56cq.workers.dev')return;
  const el=id=>doc.getElementById(id);
+ const expireTransfer=mountTransferCheck(el,env.download,env.now);
  const select=el('contract'), input=el('quotes'), btn=el('load'), download=el('download');
  el('availability').hidden=true;el('module').hidden=false;
  let batch=null,evidence=null,busy=false,importVersion=0,stopsState;
@@ -50,6 +98,7 @@ export function mountOnDemandQuotePanel(doc,env){
  },env.now);
  const txt=(id,s)=>{const target=el(id);if(target.textContent!==s)target.textContent=s;};
  function render(){
+  expireTransfer();
   const now=env.now();
   const res=reviewOnDemandQuote(batch,select.value,evidence,now);
   const fresh=scanIsFresh(batch,now);
@@ -277,6 +326,6 @@ export function mountOnDemandQuotePanel(doc,env){
 if(typeof window!=='undefined')mountOnDemandQuotePanel(document,{
  get tabStorage(){return window.sessionStorage;},
  hostname:location.hostname,fetch:(...args)=>fetch(...args),now:Date.now,setInterval:(...args)=>setInterval(...args),
- download(file){const url=URL.createObjectURL(new Blob([JSON.stringify(file,null,2)],{type:'application/json'}));
-  const a=document.createElement('a');a.href=url;a.download='isolated-exact-contract.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ download(file,kind){const url=URL.createObjectURL(new Blob([JSON.stringify(file,null,2)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download=kind==='transfer'?'isolated-transfer-check.json':'isolated-exact-contract.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 });
