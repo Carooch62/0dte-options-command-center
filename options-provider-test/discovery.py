@@ -10,12 +10,14 @@ def discover(ticker, start, end, side, limit, fetch, target_strike=None, near_fr
     pages = 0
     token = None
     seen = set()
+    saw_snapshot = saw_in_window = False
     while pages < 4:
         page = fetch(token)
         pages += 1
         snaps = page.get('snapshots')
         if not isinstance(snaps, dict):
             raise ValueError('Alpaca response has no snapshot map')
+        saw_snapshot |= bool(snaps)
         for raw in snaps:
             occ = contract_key(raw)
             if not occ or occ[:-15] != ticker or occ[-9] != ('C' if side == 'call' else 'P'):
@@ -25,23 +27,35 @@ def discover(ticker, start, end, side, limit, fetch, target_strike=None, near_fr
             except ValueError:
                 continue
             strike = Decimal(occ[-8:]).scaleb(-3)
-            near = near_fraction is None or abs(strike - target_strike) <= target_strike * near_fraction
-            if start <= exp <= end and strike > 0 and near:
+            if not (start <= exp <= end and strike > 0):
+                continue
+            saw_in_window = True
+            if near_fraction is None or abs(strike - target_strike) <= target_strike * near_fraction:
                 rows[occ] = {'occ_symbol':occ, 'ticker':ticker, 'expiry':exp.isoformat(),
                              'side':side, 'strike':format(strike,'f')}
         token = page.get('next_page_token')
-        if not token:
+        if token is None or token == '':
             break
-        if token in seen or not isinstance(token, str):
+        if not isinstance(token, str) or not token.strip() or token in seen:
             raise ValueError('Unexpected pagination token')
         seen.add(token)
     contracts = sorted(rows.values(), key=lambda x:(x['expiry'],Decimal(x['strike'])))
     if target_strike is not None:
         contracts.sort(key=lambda x:(abs(Decimal(x['strike'])-target_strike), x['expiry'], Decimal(x['strike'])))
+    # Only explain an empty scan-bound result. Never disclose excluded strikes,
+    # quotes or counts, or infer that unobserved expirations are unavailable.
+    reason = {}
+    if near_fraction is not None and not contracts:
+        reason['empty_reason'] = (
+            'INCOMPLETE_PAGES' if token else
+            'NO_SNAPSHOTS_RETURNED' if not saw_snapshot else
+            'NO_VALID_IDENTITY_IN_WINDOW' if not saw_in_window else
+            'OUTSIDE_STRIKE_BAND'
+        )
     return {'format':'alpaca-discovery-only-v1','source':'alpaca_indicative',
             'research_only':True,'quote_verification':'robinhood_on_demand_required',
             'complete':not token and len(contracts)<=limit, 'identified':len(contracts),
-            'contracts':contracts[:limit]}
+            'contracts':contracts[:limit], **reason}
 
 def main():
     p=argparse.ArgumentParser()
