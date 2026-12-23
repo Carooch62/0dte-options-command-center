@@ -1,5 +1,5 @@
 import {reviewManualFallback} from './manual-quote-fallback.js';
-import {buildDiscoveryHandoff,reviewDiscoveryHandoff,discoveryQuoteRequest} from './alpaca-discovery-handoff.js?v=20261222-replacement-route';
+import {buildDiscoveryHandoff,reviewDiscoveryHandoff,discoveryQuoteRequest,buildTechnicalHandoff,technicalQuoteRequest,reviewTechnicalHandoff} from './alpaca-discovery-handoff.js?v=20261223-purpose';
 import {isolatedPacketLoader} from './private-candidates.js';
 import {scanIsFresh,stockBarDeadline,quoteSubjects,exactQuoteRequestFile,acceptOnDemandQuotePack,reviewOnDemandQuote} from './on-demand-option-quote.js';
 
@@ -117,16 +117,18 @@ export function mountOnDemandQuotePanel(doc,env){
   return reply.json();
  },env.now);
  const txt=(id,s)=>{const target=el(id);if(target.textContent!==s)target.textContent=s;};
+ const technical=()=>el('qa-purpose')?.value==='technical_transfer_only';
  function stockWindow(now,fresh){
   const symbol=el('manual-symbol')?.value?.trim().toUpperCase();
   const selectedStops=Array.isArray(batch?.trigger_stops?.rows)?
    batch.trigger_stops.rows.filter(x=>x.ticker===symbol):[];
   const stop=selectedStops?.length===1?selectedStops[0]:null;
-  const barEnd=discovery?pinnedStock?.candidates?.find(x=>x.ticker===symbol)?.bar_end:stop?.discovery_bar_end;
+  const displayedBar=technical()?stop?.technical_bar_end:stop?.discovery_bar_end;
+  const barEnd=discovery?pinnedStock?.candidates?.find(x=>x.ticker===symbol)?.bar_end:displayedBar;
   const cutoff=stockBarDeadline(batch,barEnd);
-  const timed=!!stop?.discovery_bar_end||!!discovery;
+  const timed=!!displayedBar||!!discovery;
   const closed=timed&&(!fresh||cutoff===null||now>cutoff);
-  return {symbol,cutoff,timed,closed};
+  return {symbol,cutoff,timed,closed,stop};
  }
  function render(){
   expireTransfer();
@@ -161,8 +163,8 @@ export function mountOnDemandQuotePanel(doc,env){
   }
   input.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
   download.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
-  const canReview=!busy&&fresh&&stops?.rows?.some(x=>x.passed===true&&x.screened===0&&x.published===0);
-  const {symbol,cutoff,timed,closed}=stockWindow(now,fresh);
+  const {symbol,cutoff,timed,closed,stop}=stockWindow(now,fresh);
+  const canReview=!busy&&fresh&&(technical()?!!stop?.technical_bar_end&&stop.screened===0&&stop.published===0:stops?.rows?.some(x=>x.passed===true&&x.screened===0&&x.published===0));
   if(el('discovery-clock')){
    const left=Math.max(0,Math.ceil((cutoff-now)/1000));
    txt('discovery-clock',busy||!timed?'':closed?
@@ -174,7 +176,7 @@ export function mountOnDemandQuotePanel(doc,env){
   const discoveryDownload=el('alpaca-download');
   if(discoveryDownload)discoveryDownload.disabled=!canReview||!discovery||closed||!el('alpaca-exact')?.value;
   if(localEvidence)reviewLocal(localEvidence);
-  if(manual)manual.disabled=!canReview||closed||((requestedDiscovery||timed)&&(!request||discoveryDownload?.disabled||
+  if(manual)manual.disabled=!canReview||closed||((technical()||requestedDiscovery||timed)&&(!request||discoveryDownload?.disabled||
     request.occ!==el('alpaca-exact')?.value));
   txt('result',labels[res.status]);
   el('details').hidden=!res.quote&&!res.reasons;
@@ -258,7 +260,7 @@ export function mountOnDemandQuotePanel(doc,env){
    return false;
   }
   const launch=btn.onclick;btn.onclick=async()=>{clearDiscovery();await launch();};
-  for(const id of ['manual-symbol','manual-expiry'])el(id).onchange=clearDiscovery;
+  for(const id of ['manual-symbol','manual-expiry','qa-purpose'])if(el(id))el(id).onchange=clearDiscovery;
   for(const id of ['manual-min','manual-max'])el(id).onchange=()=>{if(localEvidence)render();else reset();};
   const exactSelection=el('alpaca-exact'),exactDownload=el('alpaca-download');
   const resetRequest=()=>{
@@ -271,10 +273,10 @@ export function mountOnDemandQuotePanel(doc,env){
    resetRequest();
    const c=filters(),at=env.now(),occ=exactSelection.value;
    try{
-    const file=discoveryQuoteRequest(batch,pinnedStock,discovery,c.symbol,c.mode,occ,at);
+    const file=(technical()?technicalQuoteRequest:discoveryQuoteRequest)(batch,pinnedStock,discovery,c.symbol,c.mode,occ,at);
     const option=file.candidates[0].options[0];
     env.download(file);
-    request={at,occ,ticker:c.symbol,mode:c.mode,option};
+    request={at,occ,ticker:c.symbol,mode:c.mode,option,file,purpose:technical()?'technical_transfer_only':'strict'};
     mark('Exact request pinned in this tab');
     txt('manual-fallback-result','Import one fresh Robinhood quote for '+occ+'.');
     render();
@@ -301,7 +303,7 @@ export function mountOnDemandQuotePanel(doc,env){
     const stock=await stockSnapshot(candidate.scan.source_commit);
     if(version===manualToken)mark('Pinned stock snapshot received');
     if(!acceptTransfer(alpaca,version,current))return;
-    const h=buildDiscoveryHandoff(current,stock,candidate,choice.symbol,choice.mode,env.now());
+    const h=(technical()?buildTechnicalHandoff:buildDiscoveryHandoff)(current,stock,candidate,choice.symbol,choice.mode,env.now());
     if(!h.offers.length){
      mark('No matching identity');
      txt('alpaca-discovery-result',h.complete?'No exact discovery identity matches this selection.':'Discovery was incomplete; no matching identity was present in the sample.');return;
@@ -319,7 +321,7 @@ export function mountOnDemandQuotePanel(doc,env){
     txt('manual-fallback-result','Download the request before fetching the exact Robinhood quote.');
    }catch{
     if(version===manualToken)mark('Identity import failed');
-    if(version===manualToken)txt('alpaca-discovery-result','Could not match the discovery identities to a fresh qualifying test trigger.');
+    if(version===manualToken)txt('alpaca-discovery-result',technical()?'Could not match technical identities to a fresh genuine trigger.':'Could not match the discovery identities to a fresh qualifying test trigger.');
    }finally{if(version===manualToken){
     if(!discovery)txt('manual-fallback-result','Load a matching discovery file before importing quotes.');
     render();
@@ -348,6 +350,14 @@ export function mountOnDemandQuotePanel(doc,env){
      }
     }else if(stock?.option_route==='ALPACA_ON_DEMAND'){
      txt('manual-fallback-result','Load Alpaca identities and download an exact request for this scan first.');return;
+    }
+    if(technical()){
+     if(!discovery||!request||request.purpose!=='technical_transfer_only'){txt('manual-fallback-result','Load and pin technical-only discovery first.');return;}
+     const t=reviewTechnicalHandoff(current,stock,discovery,file,choice.symbol,choice.mode,request.file,request.at,choice.range,env.now());
+     txt('manual-fallback-result',t.status==='TECHNICAL_QUOTE_MATCHED'?
+      'TECHNICAL ONLY: 1 exact fresh quote matched. '+t.priceMatches+' in ask range. Not a scanner recommendation; no strategy qualification or 5/10/15 credit.':
+      'TECHNICAL ONLY: quote not verified ('+t.status+'). No qualifying session credit.');
+     return;
     }
     const r=discovery?reviewDiscoveryHandoff(current,stock,discovery,file,choice.symbol,choice.mode,choice.range,env.now()):
       reviewManualFallback(current,stock,file,choice.symbol,choice.mode,choice.range,env.now());
