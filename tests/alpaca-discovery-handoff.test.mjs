@@ -176,3 +176,76 @@ test('two strikes cannot share a Robinhood instrument even with matching quote I
   }
  }
 });
+
+
+// Technical transfer checks use synthetic contracts, not retrospective recommendation evidence.
+import {buildTechnicalHandoff,technicalQuoteRequest,reviewTechnicalHandoff} from '../alpaca-discovery-handoff.js';
+import {projectCandidates} from '../private-candidates.js';
+function technicalFixture(){
+ const id='test-1234', row2={...row,setup_qualified:false,trigger_crossed:true,
+  qualification_checks:{current_session_data:true,direction_confirmed:true,momentum_confirmed:true,catalyst_confirmed:false},
+  option_route:'ALPACA_ON_DEMAND',chain_status:'NOT_SCANNED',chain_attempted:false,chain_stop_reason:'DEFERRED_TO_ALPACA_ON_DEMAND',options:[]};
+ const s={...snapshot,scan_id:id,option_route:'ALPACA_ON_DEMAND',candidates:[row2]};
+ const b={...projectCandidates(s,{environment:'isolated_test',includeStopReasons:true}),scan_revision:batch.scan_revision,
+  session_open_at:batch.session_open_at,session_close_at:batch.session_close_at};
+ const d={...discovery(),format:'alpaca-technical-discovery-v1',scan:{...discovery().scan,scan_id:id,purpose:'technical_transfer_only'}};
+ const p=pack([{...o,scan_id:id}]), at=now-2500;
+ const req=technicalQuoteRequest(b,s,d,'FIX','week',ident.occ_symbol,at);
+ return {s,b,d,p,at,req,row2};
+}
+test('technical mode cannot turn a real crossing into a strict stock pick',()=>{
+ const {s,b,d,p,at,req,row2}=technicalFixture();
+ const result=reviewTechnicalHandoff(b,s,d,p,'FIX','week',req,at,{ask_min:.1,ask_max:1},now);
+ assert.equal(result.status,'TECHNICAL_QUOTE_MATCHED');
+ assert.equal(result.strict_capture_ready,false);
+ assert.equal(result.ranking_effect,'NONE');
+ assert.equal(result.eligibility_effect,'NONE');
+ assert.equal(row2.setup_qualified,false);
+ assert.equal(b.trigger_stops.rows[0].passed,false);
+ assert.equal(b.trigger_stops.rows[0].technical_bar_end,row2.bar_end);
+ assert.equal(projectCandidates(s).trigger_stops,undefined);
+ assert.equal(reviewDiscoveryHandoff(b,s,d,p,'FIX','week',{ask_min:.1,ask_max:1},now).status,'STOCK_NOT_READY');
+ assert.equal(reviewTechnicalHandoff(b,s,d,p,'FIX','week',req,at,{ask_min:.1,ask_max:.2},now).priceMatches,0);
+});
+test('technical handoff rejects noncrossing, unbound purpose, wrong identity, stale stock and stale quote',()=>{
+ const {s,b,d,p,at,req,row2}=technicalFixture();
+ const check=({batch=b,snapshot=s,discovery=d,file=p,request=req,requestAt=at,time=now}={})=>
+  reviewTechnicalHandoff(batch,snapshot,discovery,file,'FIX','week',request,requestAt,{ask_min:.1,ask_max:1},time);
+ assert.equal(check({snapshot:{...s,candidates:[{...row2,trigger_crossed:false}]}}).status,'TECHNICAL_TRIGGER_NOT_READY');
+ assert.equal(check({discovery:{...d,format:'alpaca-discovery-only-v1'}}).status,'INVALID_DISCOVERY');
+ assert.equal(check({request:{...req,purpose:'strict'}}).status,'TECHNICAL_EXACT_REQUEST_MISMATCH');
+ assert.equal(check({file:pack([{...p.observations[0],instrument:{...o.instrument,strike_price:102}}])}).status,'NOT_DISCOVERED_EXACT_CONTRACT');
+ assert.equal(check({file:{...p,observations:[p.observations[0],p.observations[0]]}}).status,'INVALID_FILE');
+ assert.equal(check({time:now+61000}).status,'TECHNICAL_QUOTE_NOT_VERIFIED');
+ assert.equal(check({time:Date.parse(row2.bar_end)+480001}).checked,0);
+});
+test('technical-only dashboard requires pin, clears on purpose change, and never marks strict capture',async()=>{
+ const {s,b,d,p,at}=technicalFixture();let current=now,tick;
+ const nodes=new Map(),calls=[],downloads=[];
+ const make=()=>({value:'',textContent:'',disabled:false,replaceChildren(...x){this.value=x[0]?.value||'';}});
+ const get=k=>{if(!nodes.has(k))nodes.set(k,make());return nodes.get(k);};
+ mountOnDemandQuotePanel({getElementById:get,createElement:make},{hostname:'0dte-options-command-center-test.h69htk56cq.workers.dev',
+  now:()=>current,setInterval:f=>tick=f,download:f=>downloads.push(f),
+  fetch:async url=>{calls.push(url);return Response.json(calls.length===1?{format:'isolated-quote-packet-v1',revision:b.scan_revision,batch:b,health:b}:s);}
+ });
+ await get('load').onclick();
+ for(const [k,v] of [['manual-symbol','FIX'],['manual-expiry','week'],['manual-min','.10'],['manual-max','1.00'],['qa-purpose','strict']])get(k).value=v;
+ get('manual-symbol').onchange();
+ assert.equal(get('alpaca-discovery-file').disabled,true);
+ get('qa-purpose').value='technical_transfer_only';get('qa-purpose').onchange();
+ assert.equal(get('alpaca-discovery-file').disabled,false);
+ assert.equal(get('manual-fallback-file').disabled,true);
+ get('alpaca-discovery-file').files=[{size:100,text:async()=>JSON.stringify(d)}];
+ await get('alpaca-discovery-file').onchange();
+ assert.equal(get('alpaca-download').disabled,false);
+ assert.equal(calls.length,2);
+ current=at;get('alpaca-download').onclick();current=now;
+ assert.equal(downloads[0].purpose,'technical_transfer_only');
+ get('manual-fallback-file').files=[{size:100,text:async()=>JSON.stringify(p)}];await get('manual-fallback-file').onchange();
+ assert.match(get('manual-fallback-result').textContent,/TECHNICAL ONLY: 1 exact fresh quote matched/);
+ assert.match(get('manual-fallback-result').textContent,/no strategy qualification or 5\/10\/15 credit/);
+ assert.equal(calls.length,2);
+ current=now+61000;tick();
+ assert.match(get('manual-fallback-result').textContent,/TECHNICAL ONLY: quote not verified/);
+ get('qa-purpose').value='strict';get('qa-purpose').onchange();assert.equal(get('manual-fallback-file').disabled,true);
+});
