@@ -47,6 +47,13 @@ export function projectCandidates(snapshot,{environment='production',source='mai
        c.option_route===snapshot.option_route && c.chain_attempted===false && c.chain_status==='NOT_SCANNED' &&
        c.chain_stop_reason==='DEFERRED_TO_ALPACA_ON_DEMAND' && Array.isArray(c.options) && !c.options.length &&
        !screened.length ? {discovery_bar_end:c.bar_end}:{}),
+   ...(environment==='isolated_test' && c.trigger_crossed===true && c.bar_complete===true && typeof c.bar_end==='string' &&
+       c.qualification_checks?.current_session_data===true && c.qualification_checks?.direction_confirmed===true &&
+       ['UP','DOWN'].includes(c.direction) && typeof c.setup_qualified==='boolean' &&
+       /^test-[0-9]+$/.test(snapshot.scan_id) && snapshot.option_route==='ALPACA_ON_DEMAND' &&
+       c.option_route===snapshot.option_route && c.chain_attempted===false && c.chain_status==='NOT_SCANNED' &&
+       c.chain_stop_reason==='DEFERRED_TO_ALPACA_ON_DEMAND' && Array.isArray(c.options) && !c.options.length &&
+       !screened.length ? {technical_bar_end:c.bar_end}:{}),
    stock_reasons:(Array.isArray(c.qualification_reasons)?c.qualification_reasons:[]).filter(v=>typeof v==='string').slice(0,4).map(v=>v.slice(0,110))});
  }
  // Prefer a confirmed stock setup within the bounded verification cohort.
