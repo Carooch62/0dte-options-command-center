@@ -67,3 +67,48 @@ class RouteBindingTest(unittest.TestCase):
             c=copy.deepcopy(b);c["candidates"][0].update(change)
             with self.assertRaises(ValueError):
                 build(a,c,REV,COMMIT,"FIX","today",lambda *args:self.fail(),lambda:NOW)
+
+class Technical(unittest.TestCase):
+    def setUp(self):
+        self.a,self.b=sample()
+        self.b["option_route"]="ALPACA_ON_DEMAND"
+        self.row=self.b["candidates"][0]
+        self.row.update(option_route="ALPACA_ON_DEMAND",chain_status="NOT_SCANNED",chain_attempted=False,
+            chain_stop_reason="DEFERRED_TO_ALPACA_ON_DEMAND",options=[],trigger_crossed=True,
+            qualification_checks={"current_session_data":True,"direction_confirmed":True},setup_qualified=False)
+        self.a["batch"]["trigger_stops"]["rows"][0]["passed"]=False
+        self.calls=0
+    def fetch(self,*args):
+        self.calls+=1
+        return {"snapshots":{"FIX261218P00100000":{"latestQuote":{"ap":.30},"greeks":{"delta":-.4}}}}
+    def run_it(self,purpose="technical_transfer_only",clock=lambda:NOW):
+        return build(self.a,self.b,REV,COMMIT,"FIX","today",self.fetch,clock,purpose)
+    def test_technical_format_distinct_and_unpriced(self):
+        x=self.run_it()
+        self.assertEqual(x["format"],"alpaca-technical-discovery-v1")
+        self.assertEqual(x["scan"]["purpose"],"technical_transfer_only")
+        self.assertEqual(set(x["contracts"][0]),{"ticker","side","expiry","strike","occ_symbol"})
+        self.assertFalse(self.row["setup_qualified"])
+        self.assertEqual(self.calls,1)
+    def test_strict_rejects_unqualified(self):
+        with self.assertRaises(ValueError):self.run_it("strict")
+        self.assertEqual(self.calls,0)
+    def test_non_crossing_route_or_stale_invalid(self):
+        original=copy.deepcopy(self.row)
+        for change in [{"trigger_crossed":False},{"bar_complete":False},{"direction":"FLAT"},
+                       {"qualification_checks":{"current_session_data":False,"direction_confirmed":True}},
+                       {"option_route":None},{"chain_status":"SOURCE_FAILURE"},{"chain_attempted":True},
+                       {"setup_qualified":True},{"price":0}]:
+            self.row.clear();self.row.update(original,**change)
+            with self.subTest(change=change),self.assertRaises(ValueError):self.run_it()
+        self.assertEqual(self.calls,0)
+    def test_unknown_purpose_raises_before_fetch(self):
+        with self.assertRaises(ValueError):self.run_it("bogus")
+        self.assertEqual(self.calls,0)
+    def test_deadline(self):
+        with self.assertRaises(ValueError):self.run_it(clock=lambda:NOW+timedelta(minutes=8))
+        self.assertEqual(self.calls,0)
+    def test_no_credit_from_duplicate_row(self):
+        self.b["candidates"].append(copy.deepcopy(self.row))
+        with self.assertRaises(ValueError):self.run_it()
+        self.assertEqual(self.calls,0)

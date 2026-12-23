@@ -15,6 +15,12 @@ on:
         required: true
         type: choice
         options: [today, week]
+      purpose:
+        description: Strict strategy or transport-only QA
+        required: true
+        default: strict
+        type: choice
+        options: [strict, technical_transfer_only]
       certificate:
         description: Base64 public certificate for encrypted handoff (never a private key)
         required: true
@@ -51,6 +57,7 @@ jobs:
           EXPECTED_SCAN: ${{ inputs.scan_id }}
           REQUEST_TICKER: ${{ inputs.ticker }}
           REQUEST_MODE: ${{ inputs.mode }}
+          REQUEST_PURPOSE: ${{ inputs.purpose }}
           PUBLIC_CERT: ${{ inputs.certificate }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID || secrets.APCAAPI_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
@@ -60,6 +67,7 @@ jobs:
           [[ "$EXPECTED_SCAN" =~ ^test-[0-9]{1,24}$ ]]
           [[ "$REQUEST_TICKER" =~ ^[A-Z]{1,6}$ ]]
           [[ "$REQUEST_MODE" =~ ^(today|week)$ ]]
+          [[ "$REQUEST_PURPOSE" =~ ^(strict|technical_transfer_only)$ ]]
           [[ ${#PUBLIC_CERT} -le 6000 && "$PUBLIC_CERT" =~ ^[A-Za-z0-9+/=]+$ ]]
           temp=$(mktemp -d)
           trap 'rm -rf "$temp"' EXIT
@@ -68,7 +76,7 @@ jobs:
           ! grep -q 'PRIVATE KEY' "$temp/recipient.pem"
           openssl x509 -in "$temp/recipient.pem" -noout -checkend 0
           python -c 'import json,os; x=json.load(open("scanner-publication/data/isolated-quote-publication.json")); assert x["health"]["scan_id"] == os.environ["EXPECTED_SCAN"], "Requested scan no longer current"'
-          python options-provider-test/scan_discovery.py --checkout scanner-publication --ticker "$REQUEST_TICKER" --mode "$REQUEST_MODE" > "$temp/discovery.json"
+          python options-provider-test/scan_discovery.py --checkout scanner-publication --ticker "$REQUEST_TICKER" --mode "$REQUEST_MODE" --purpose "$REQUEST_PURPOSE" > "$temp/discovery.json"
           openssl cms -encrypt -binary -aes256 -in "$temp/discovery.json" -outform DER -out "$RUNNER_TEMP/discovery.der" "$temp/recipient.pem"
           python -c 'import json,sys; x=json.load(open(sys.argv[1])); print(json.dumps({"contract_count":len(x["contracts"]),"complete":x["complete"],"quote_verified":False}))' "$temp/discovery.json"
       - uses: actions/upload-artifact@v4
