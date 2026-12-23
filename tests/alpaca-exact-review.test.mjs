@@ -44,7 +44,7 @@ async function panel(publication=packet,tabStorage){
  await get('load').onclick();
  for(const [k,v] of Object.entries({symbol:'FIX',expiry:'week',min:'.10',max:'1.00'}))get('manual-'+k).value=v;
  const upload=async(id,data)=>{get(id).files=[{size:100,text:async()=>JSON.stringify(data)}];await get(id).onchange();};
- return {get,calls,downloads,advance:ms=>{clock=ms;tick();},
+ return {get,calls,downloads,advance:(ms,render=true)=>{clock=ms;if(render)tick();},
   discover:()=>upload('alpaca-discovery-file',discovery),
   request:()=>get('alpaca-download').onclick(),
   quote:(...obs)=>upload('manual-fallback-file',pack(...obs)),
@@ -177,4 +177,54 @@ test('an invalid or unavailable tab marker never authenticates or prevents a fre
   assert.match(p.get('scan-status').textContent,/Scan test-42/);
   assert.equal(p.calls.length,1);
  }
+});
+
+test('expired file selections are cleared before reading or fetching a snapshot',async()=>{
+ for(const id of ['alpaca-discovery-file','manual-fallback-file']){
+  const p=await panel();
+  if(id==='manual-fallback-file'){await p.discover();p.request();}
+  const before=p.calls.length,input=p.get(id);
+  let reads=0;
+  input.files=[{size:100,text:async()=>{reads++;return JSON.stringify(discovery);}}];
+  input.value='late.json';
+  p.advance(480001,false); // File picker suspended the one-second UI timer.
+  await input.onchange();
+  assert.equal(reads,0,id);
+  assert.equal(input.value,'');
+  assert.equal(p.calls.length,before);
+  assert.match(p.message(),/Stock window closed/);
+  assert.equal(p.get('alpaca-download').disabled,true);
+ }
+});
+test('expiry during the identity file read prevents a subsequent snapshot fetch',async()=>{
+ const p=await panel(),input=p.get('alpaca-discovery-file');
+ input.files=[{size:100,text:async()=>{p.advance(480001);return JSON.stringify(discovery);}}];
+ await input.onchange();
+ assert.equal(p.calls.length,1);
+ assert.match(p.message(),/Stock window closed/);
+ assert.equal(p.get('alpaca-download').disabled,true);
+});
+test('a ticker change during a read cancels the old lookup before fetching',async()=>{
+ const p=await panel(),input=p.get('alpaca-discovery-file');
+ input.files=[{size:100,text:async()=>{
+  p.get('manual-symbol').value='OTHER';
+  p.get('manual-symbol').onchange();
+  return JSON.stringify(discovery);
+ }}];
+ await input.onchange();
+ assert.equal(p.calls.length,1);
+ assert.equal(p.get('alpaca-download').disabled,true);
+ assert.doesNotMatch(p.message(),/Stock window closed/);
+});
+
+test('a quote read crossing the stock deadline clears its pending request',async()=>{
+ const p=await panel();await p.discover();p.request();
+ const input=p.get('manual-fallback-file');
+ input.files=[{size:100,text:async()=>{p.advance(480001,false);return JSON.stringify(pack(observation(101)));}}];
+ await input.onchange();
+ assert.equal(p.calls.length,2);
+ assert.match(p.message(),/Stock window closed/);
+ assert.equal(input.disabled,true);
+ assert.equal(p.get('alpaca-download').disabled,true);
+ assert.equal(p.get('alpaca-exact').value,'');
 });

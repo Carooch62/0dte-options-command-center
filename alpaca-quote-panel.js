@@ -97,6 +97,17 @@ export function mountOnDemandQuotePanel(doc,env){
   return reply.json();
  },env.now);
  const txt=(id,s)=>{const target=el(id);if(target.textContent!==s)target.textContent=s;};
+ function stockWindow(now,fresh){
+  const symbol=el('manual-symbol')?.value?.trim().toUpperCase();
+  const selectedStops=Array.isArray(batch?.trigger_stops?.rows)?
+   batch.trigger_stops.rows.filter(x=>x.ticker===symbol):[];
+  const stop=selectedStops?.length===1?selectedStops[0]:null;
+  const barEnd=discovery?pinnedStock?.candidates?.find(x=>x.ticker===symbol)?.bar_end:stop?.discovery_bar_end;
+  const cutoff=stockBarDeadline(batch,barEnd);
+  const timed=!!stop?.discovery_bar_end||!!discovery;
+  const closed=timed&&(!fresh||cutoff===null||now>cutoff);
+  return {symbol,cutoff,timed,closed};
+ }
  function render(){
   expireTransfer();
   const now=env.now();
@@ -131,14 +142,7 @@ export function mountOnDemandQuotePanel(doc,env){
   input.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
   download.disabled=busy||!fresh||!select.value||res.status==='BAR_NOT_CURRENT';
   const canReview=!busy&&fresh&&stops?.rows?.some(x=>x.passed===true&&x.screened===0&&x.published===0);
-  const symbol=el('manual-symbol')?.value?.trim().toUpperCase();
-  const selectedStops=Array.isArray(batch?.trigger_stops?.rows)?
-   batch.trigger_stops.rows.filter(x=>x.ticker===symbol):[];
-  const stop=selectedStops?.length===1?selectedStops[0]:null;
-  const barEnd=discovery?pinnedStock?.candidates?.find(x=>x.ticker===symbol)?.bar_end:stop?.discovery_bar_end;
-  const cutoff=stockBarDeadline(batch,barEnd);
-  const timed=!!stop?.discovery_bar_end||!!discovery;
-  const closed=timed&&(!fresh||cutoff===null||now>cutoff);
+  const {symbol,cutoff,timed,closed}=stockWindow(now,fresh);
   if(el('discovery-clock')){
    const left=Math.max(0,Math.ceil((cutoff-now)/1000));
    txt('discovery-clock',busy||!timed?'':closed?
@@ -208,6 +212,18 @@ export function mountOnDemandQuotePanel(doc,env){
   const clearDiscovery=()=>{request=null;reset(); if(el('alpaca-identity-rows'))el('alpaca-identity-rows').replaceChildren();discovery=null;pinnedStock=null;requestedDiscovery=false;
     if(el('alpaca-exact'))el('alpaca-exact').replaceChildren();
     if(alpaca){alpaca.value='';txt('alpaca-discovery-result','For deferred scans, load Alpaca identities first.');}render();};
+  // A file picker can outlive the bar, even if the timer was suspended.
+  // Recheck the same deadline as the UI before reading and after each await.
+  const expiredMessage='Stock window closed. Load a fresh test scan before selecting a new file.';
+  function acceptTransfer(input,version,current){
+   if(version!==manualToken||current!==batch||busy)return false;
+   const now=env.now();
+   if(scanIsFresh(current,now)&&!stockWindow(now,true).closed)return true;
+   clearDiscovery();
+   txt('manual-fallback-result',expiredMessage);
+   if(input===alpaca)txt('alpaca-discovery-result',expiredMessage);
+   return false;
+  }
   const launch=btn.onclick;btn.onclick=async()=>{clearDiscovery();await launch();};
   for(const id of ['manual-symbol','manual-expiry'])el(id).onchange=clearDiscovery;
   for(const id of ['manual-min','manual-max'])el(id).onchange=()=>{if(localEvidence)render();else reset();};
@@ -233,16 +249,18 @@ export function mountOnDemandQuotePanel(doc,env){
   };
   if(alpaca)alpaca.onchange=async()=>{
    const local=alpaca.files?.[0],version=++manualToken,current=batch;
-   if(!local)return;
+   if(!local||!acceptTransfer(alpaca,version,current))return;
    request=null;requestedDiscovery=true;discovery=null;pinnedStock=null;localEvidence=null;manual.value='';if(exactSelection)exactSelection.replaceChildren();if(el('alpaca-identity-rows'))el('alpaca-identity-rows').replaceChildren();render();
    txt('manual-fallback-result','Checking the discovery file against the stock scan…');
    try{
     if(local.size>100000)throw Error();
-    const candidate=JSON.parse(await local.text()),choice=filters();
+    const content=await local.text();
+    if(!acceptTransfer(alpaca,version,current))return;
+    const candidate=JSON.parse(content),choice=filters();
     if(candidate.scan?.revision!==current?.scan_revision||!(/^[a-f0-9]{40}$/.test(candidate.scan?.source_commit||'')))
      throw Error('DISCOVERY_SCAN_MISMATCH');
     const stock=await stockSnapshot(candidate.scan.source_commit);
-    if(version!==manualToken||current!==batch)return;
+    if(!acceptTransfer(alpaca,version,current))return;
     const h=buildDiscoveryHandoff(current,stock,candidate,choice.symbol,choice.mode,env.now());
     if(!h.offers.length){
      txt('alpaca-discovery-result',h.complete?'No exact discovery identity matches this selection.':'Discovery was incomplete; no matching identity was present in the sample.');return;
@@ -302,18 +320,20 @@ export function mountOnDemandQuotePanel(doc,env){
   };
   manual.onchange=async()=>{
    const selection=manual.files?.[0],version=++manualToken,current=batch;
-   if(!selection)return;
+   if(!selection||!acceptTransfer(manual,version,current))return;
    localEvidence=null;
    const importedAt=env.now();
    txt('manual-fallback-result','Checking the imported quote file…');
    try{
     if(selection.size>1000000)throw Error();
-    const file=JSON.parse(await selection.text());
+    const content=await selection.text();
+    if(!acceptTransfer(manual,version,current))return;
+    const file=JSON.parse(content);
     // Only the public, isolated stock snapshot is fetched. The file never leaves this tab.
     // For Alpaca, bind the stock snapshot before the short Robinhood quote window starts.
     if(requestedDiscovery&&!discovery){txt('manual-fallback-result','Load a matching discovery file first.');return;}
     const stock=discovery?pinnedStock:await stockSnapshot();
-    if(version!==manualToken||current!==batch)return;
+    if(!acceptTransfer(manual,version,current))return;
     localEvidence={file,stock,current,importedAt};
     reviewLocal(localEvidence);
    }catch{if(version===manualToken)txt('manual-fallback-result','Could not check this file against the latest isolated scan.');}
