@@ -129,3 +129,32 @@ class Comparison(unittest.TestCase):
             sh.replay([a, b], {'test-123': self.at(3)}, self.history)
         with self.assertRaises(ValueError):
             sh.replay([b, b], times, self.history)
+
+class HoldingWindows(unittest.TestCase):
+    @staticmethod
+    def row(number, values):
+        return dict(scan_id='test-' + str(number), ticker='DEMO', strict=False,
+                    momentum_extra=True, event_extra=False, directional_bps=dict(zip(sh.WINDOWS, values)))
+
+    def test_same_rows_at_all_exits_and_equal_prices_stay_ties(self):
+        rows = [self.row(1, (10, 5, 11)), self.row(2, (-5, -10, -5)),
+                self.row(3, (200, 210, 'OUTSIDE_SESSION')), self.row(4, (1, 'MISSING_BAR', -1))]
+        group = sh.summarize(rows)['momentum_extra']
+        self.assertEqual(group[5]['observed'], 4)
+        self.assertEqual(group['matched']['observed'], 2)
+        self.assertEqual(group['matched']['excluded'], 2)
+        self.assertEqual(group['matched']['windows'][5]['positive'], 1)
+        self.assertEqual(group['matched']['windows'][5]['mean_bps'], 2.5)
+        self.assertEqual(group['matched']['pairs']['5_vs_10']['earlier_higher'], 2)
+        self.assertEqual(group['matched']['pairs']['5_vs_15'],
+                         dict(earlier_higher=0, later_higher=1, tied=1,
+                              mean_difference_bps=-0.5, median_difference_bps=-0.5))
+        self.assertEqual(group['matched']['pairs']['10_vs_15']['later_higher'], 2)
+
+    def test_incomplete_groups_have_no_estimated_advantage(self):
+        group = sh.summarize([self.row(1, (12, 10, 'STALE_PUBLICATION'))])
+        for key in ('strict', 'momentum_extra'):
+            matched = group[key]['matched']
+            self.assertEqual(matched['observed'], 0)
+            self.assertIsNone(matched['windows'][5]['mean_bps'])
+            self.assertIsNone(matched['pairs']['5_vs_15']['mean_difference_bps'])
