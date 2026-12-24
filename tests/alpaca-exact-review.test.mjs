@@ -45,7 +45,7 @@ async function panel(publication=packet,tabStorage){
  await get('load').onclick();
  for(const [k,v] of Object.entries({symbol:'FIX',expiry:'week',min:'.10',max:'1.00'}))get('manual-'+k).value=v;
  const upload=async(id,data)=>{get(id).files=[{size:100,text:async()=>JSON.stringify(data)}];await get(id).onchange();};
- return {get,calls,downloads,advance:(ms,render=true)=>{clock=ms;if(render)tick();},
+ return {get,calls,downloads,upload,advance:(ms,render=true)=>{clock=ms;if(render)tick();},
   discover:()=>upload('alpaca-discovery-file',discovery),
   request:()=>get('alpaca-download').onclick(),
   quote:(...obs)=>upload('manual-fallback-file',pack(...obs)),
@@ -452,4 +452,112 @@ test('delta feedback respects inclusive limits, independent ask misses and inval
  assert.match(p.message(),/does not match/);
  assert.doesNotMatch(p.message(),/delta outside/);
  assert.equal(p.calls.length,2);
+});
+
+import {freezeSuggestion,matchCheckpoints} from '../scripts/suggestion-capture.mjs';
+const full={...discovery,identified:2};
+const eligible={...stock,candidates:stock.candidates.map(row=>({...row,qualification_reasons:[],
+ qualification_checks:{current_session_data:true,direction_confirmed:true,catalyst_confirmed:true,momentum_confirmed:true}}))};
+async function poolPanel(list=full,snapshot=eligible){
+ const p=await panel(url=>Response.json(url.endsWith('isolated-quote-packet.json')?packet:snapshot));
+ p.get('pool-pin').dataset={build:'c'.repeat(40)};
+ p.get('manual-max').value='.30';
+ await p.upload('alpaca-discovery-file',list);
+ p.get('pool-pin').onclick();
+ p.advance(14000);
+ return p;
+}
+test('complete strict display freezes exactly the rendered stock leader and the three original windows',async()=>{
+ const p=await poolPanel();
+ assert.equal(p.downloads[0]?.candidates[0].options.length,2);
+ const one=observation(101),two=observation(102);one.quote.delta=.33;
+ await p.upload('pool-file',pack(one,two));
+ const label=p.get('pool-result').textContent;
+ assert.match(label,/rank 1.*FIX.*102 call.*ask \$0.26.*\+15/);
+ assert.equal(p.get('pool-export').disabled,false);
+ p.advance(26000);p.get('pool-export').onclick();
+ const entry=p.downloads[1];
+ assert.equal(entry.display.pool_size,2);
+ assert.equal(entry.display.build_sha,'c'.repeat(40));
+ assert.equal(entry.display.scan_revision,revision);
+ assert.equal(entry.display.rendered_at,at(14000));
+ assert.equal(entry.display.filters.ask_max,.30);
+ assert.equal(entry.display.contract.strike,102);
+ assert.equal(entry.quote.received_at,two.received_at);
+ assert.equal(entry.quote.observed_at,two.quote.updated_at);
+ assert.equal(JSON.stringify(entry).includes(two.instrument.id),false);
+ const frozen=freezeSuggestion(entry,start+26000);
+ assert.equal(frozen.entry_quote.ask,.26);
+ const later=[5,10,15].map(m=>({...entry.quote,bid:.21,observed_at:at(14000+m*60000),received_at:at(14500+m*60000)}));
+ const result=matchCheckpoints(frozen,later,start+930000);
+ assert.deepEqual(Object.keys(result.markouts),['5','10','15']);
+ assert.equal(result.markouts['10'].bid,.21);
+ p.advance(71501);p.get('pool-export').onclick();
+ assert.equal(p.downloads.length,2);
+ assert.equal(p.calls.length,2);
+});
+test('one quote only ranks a genuine one-identity set and never upgrades the sample picker',async()=>{
+ const p=await poolPanel({...full,identified:1,contracts:full.contracts.slice(0,1)});
+ await p.upload('pool-file',pack(observation(101)));
+ assert.equal(p.get('pool-export').disabled,false);
+ p.request();assert.equal(p.get('pool-export').disabled,true);
+ p.advance(16000);await p.quote(observation(101,15000));
+ assert.equal(p.get('pool-export').disabled,true);
+ assert.match(p.message(),/sample/);
+});
+test('incomplete, ambiguous, stale, wrong-clock and out-of-range pools cannot export',async()=>{
+ for(const change of [a=>a.pop(),a=>a.push(a[0]),a=>a[0].quote.updated_at=at(100000),
+  a=>a[0].received_at=at(14001),a=>a[0]=observation(101,9000),
+  a=>a[1].quote.bid_size=0,a=>a.forEach(o=>o.quote.delta=.51),
+  a=>a.forEach(o=>Object.assign(o.quote,{bid_price:.32,ask_price:.33})),
+  a=>a[0].instrument.trade_value_multiplier=10]){
+  const p=await poolPanel(),rows=[observation(101),observation(102)];
+  change(rows);await p.upload('pool-file',pack(...rows));
+  assert.equal(p.get('pool-export').disabled,true);
+  p.get('pool-export').onclick();assert.equal(p.downloads.length,1);
+ }
+ const p=await poolPanel();p.advance(72000);
+ await p.upload('pool-file',pack(observation(101),observation(102)));
+ assert.equal(p.get('pool-export').disabled,true);
+});
+test('requires confirmed stock checks, full discovery, strict purpose and immutable build',async()=>{
+ for(const p of [await poolPanel({...full,complete:false}),await poolPanel(discovery),await poolPanel(full,stock)]){
+  assert.equal(p.downloads.length,0);assert.equal(p.get('pool-file').disabled,true);
+ }
+ const p=await poolPanel();p.get('qa-purpose').value='technical_transfer_only';
+ p.get('pool-pin').onclick();assert.equal(p.downloads.length,1);
+ p.get('qa-purpose').value='strict';p.get('pool-pin').dataset.build='invalid';
+ p.get('pool-pin').onclick();assert.equal(p.downloads.length,1);
+});
+test('changing filters or starting over invalidates the displayed rank and pending reads',async()=>{
+ const p=await poolPanel(),data=pack(observation(101),observation(102));
+ await p.upload('pool-file',data);
+ p.get('manual-max').value='.29';p.get('pool-export').onclick();
+ assert.equal(p.downloads.length,1);
+ const q=await poolPanel(),input=q.get('pool-file');let finish;
+ input.files=[{size:10,text:()=>new Promise(r=>{finish=r;})}];
+ const pending=input.onchange();q.get('pool-pin').onclick();
+ finish(JSON.stringify(data));await pending;
+ assert.equal(q.get('pool-export').disabled,true);
+});
+
+import {poolHistory} from '../scripts/pool-checkpoints.mjs';
+test('raw private quote-only file retains the exact first eligible bid without broker identifiers',async()=>{
+ const p=await poolPanel();
+ await p.upload('pool-file',pack(observation(101),observation(102)));
+ p.get('pool-export').onclick();
+ const frozen=freezeSuggestion(p.downloads[1],start+16000);
+ const earlier=observation(101,314499),exact=observation(101,315000),other=observation(102,315600);
+ const later=observation(101,315800);later.quote.bid_price=.25;
+ const missing=observation(101,615000);missing.quote.bid_size=0;
+ const unrelated=observation(101,915000);unrelated.scan_id='test-999';
+ const quotes={...pack(earlier,other,later,exact,missing,unrelated),retrieved_at:at(920000)};
+ const history=poolHistory(frozen,quotes);
+ assert.equal(JSON.stringify(history).includes(exact.instrument.id),false);
+ const m=matchCheckpoints(frozen,history,start+1000000);
+ assert.deepEqual(Object.keys(m.markouts),['5']);
+ assert.equal(m.markouts['5'].bid,.24);
+ assert.throws(()=>poolHistory(frozen,{...quotes,accounts:[{}]}));
+ later.instrument.id=later.quote.instrument_id=other.instrument.id;
+ assert.throws(()=>poolHistory(frozen,quotes),/Conflicting/);
 });

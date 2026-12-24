@@ -1,3 +1,4 @@
+import {mountPoolDisplay} from './alpaca-pool-display.js';
 import {reviewManualFallback} from './manual-quote-fallback.js';
 import {buildDiscoveryHandoff,reviewDiscoveryHandoff,discoveryQuoteRequest,buildTechnicalHandoff,technicalQuoteRequest,reviewTechnicalHandoff} from './alpaca-discovery-handoff.js?v=20261223-purpose';
 import {isolatedPacketLoader} from './private-candidates.js';
@@ -115,7 +116,7 @@ export function mountOnDemandQuotePanel(doc,env){
  const manual=el('manual-fallback-file');
  const alpaca=el('alpaca-discovery-file');
  let discovery=null,pinnedStock=null,requestedDiscovery=false,manualToken=0,localEvidence=null;
- let request=null,reviewLocal=()=>{};
+ let request=null,reviewLocal=()=>{},pool;
  // Keep only the public scan identity across page reloads. A marker can
  // reject an older response but can never supply candidates or quote evidence.
  const markerKey='isolated-quote-last-scan-v1';
@@ -204,6 +205,7 @@ export function mountOnDemandQuotePanel(doc,env){
   return {symbol,cutoff,timed,closed,canReview,canImportQuote};
  }
  function render(){
+  pool?.tick();
   expireTransfer();
   const now=env.now();
   const res=reviewOnDemandQuote(batch,select.value,evidence,now);
@@ -326,7 +328,9 @@ export function mountOnDemandQuotePanel(doc,env){
   };
   const filters=()=>({symbol:el('manual-symbol').value.trim().toUpperCase(),mode:el('manual-expiry').value,
     range:{ask_min:el('manual-min').value,ask_max:el('manual-max').value}});
-  const reset=()=>{manualToken++;localEvidence=null;manual.value='';txt('manual-fallback-result','Select a fresh test scan and import a private quote-only file.');};
+  pool=mountPoolDisplay(el,env,()=>({...filters(),batch,stock:pinnedStock,
+   discovery:busy||technical()?null:discovery,build:el('pool-pin')?.dataset?.build}),()=>!doc.hidden);
+  const reset=()=>{pool.reset();manualToken++;localEvidence=null;manual.value='';txt('manual-fallback-result','Select a fresh test scan and import a private quote-only file.');};
   const clearDiscovery=()=>{request=null;reset(); if(el('alpaca-identity-rows'))el('alpaca-identity-rows').replaceChildren();discovery=null;pinnedStock=null;requestedDiscovery=false;
     if(el('alpaca-exact'))el('alpaca-exact').replaceChildren();
     if(alpaca){alpaca.value='';txt('alpaca-discovery-result','For deferred scans, load Alpaca identities first.');}render();};
@@ -362,7 +366,10 @@ export function mountOnDemandQuotePanel(doc,env){
   const launch=btn.onclick;btn.onclick=async()=>{clearDiscovery();await launch();};
   for(const id of ['manual-symbol','manual-expiry','qa-purpose'])if(el(id))el(id).onchange=clearDiscovery;
   if(el('manual-symbol'))el('manual-symbol').oninput=clearDiscovery;
-  for(const id of ['manual-min','manual-max'])el(id).onchange=()=>{if(localEvidence)render();else reset();};
+  for(const id of ['manual-min','manual-max']){
+   el(id).oninput=()=>pool.reset();
+   el(id).onchange=()=>{pool.reset();if(!localEvidence)reset();render();};
+  }
   const exactSelection=el('alpaca-exact'),exactDownload=el('alpaca-download');
   const resetRequest=()=>{
    request=null;reset();
@@ -519,5 +526,5 @@ if(typeof window!=='undefined')mountOnDemandQuotePanel(document,{
  get tabStorage(){return window.sessionStorage;},
  hostname:location.hostname,fetch:(...args)=>fetch(...args),now:Date.now,setInterval:(...args)=>setInterval(...args),
  download(file,kind){const url=URL.createObjectURL(new Blob([JSON.stringify(file,null,2)],{type:'application/json'}));
-  const a=document.createElement('a');a.href=url;a.download=kind==='transfer'?'isolated-transfer-check.json':'isolated-exact-contract.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  const a=document.createElement('a');a.href=url;a.download=kind==='pool'?'isolated-pool-request.json':kind==='handoff'?'isolated-pool-display.json':kind==='transfer'?'isolated-transfer-check.json':'isolated-exact-contract.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 });
