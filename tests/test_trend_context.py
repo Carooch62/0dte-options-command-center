@@ -107,7 +107,7 @@ class TrendContextTests(unittest.TestCase):
                     (stage / 'market-dashboard.json').write_text(json.dumps({'scan_id': 'test', 'coverage': {}, 'generated_at': NOW.isoformat()}))
                 if command[-1].endswith('trend_context.py'):
                     raise subprocess.TimeoutExpired(command, 120)
-            with patch.object(pipeline, 'ROOT', root), patch.object(pipeline, 'session_info', return_value={'session': 'OPEN'}), patch.object(pipeline.subprocess, 'run', side_effect=run), patch.object(pipeline, 'validate', return_value={'status': 'SUCCESS'}):
+            with patch.object(pipeline, 'ROOT', root), patch.object(pipeline, 'session_info', return_value={'session': 'OPEN'}), patch.object(pipeline.subprocess, 'run', side_effect=run), patch.object(pipeline, 'isolated_replacement', return_value=False), patch.object(pipeline, 'validate', return_value={'status': 'SUCCESS'}):
                 self.assertEqual(pipeline.run(), 0)
             raw = json.loads((root / 'data/market.json').read_text())
             self.assertEqual(raw['candidates'][0]['trend_context']['alignment'], 'UNKNOWN')

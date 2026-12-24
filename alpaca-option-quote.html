@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>On-demand option quote · Isolated test</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10202b;color:#edf6fa}
+main{box-sizing:border-box;width:min(100%,44rem);margin:0 auto;padding:1.2rem} h1{font-size:1.7rem}
+a,summary{color:#9bd8ff} summary{cursor:pointer;padding:.6rem 0} section{background:#172d3b;border:1px solid #466072;border-radius:.9rem;margin:1rem 0;padding:1rem}
+label,button,select,input{display:block} button,select,input{box-sizing:border-box;width:100%;min-height:44px;font:inherit;margin:.5rem 0}
+p,li{line-height:1.5} #details{overflow-wrap:anywhere} [hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<p id="availability">Available on the isolated test dashboard only.</p>
+<div id="module" hidden>
+<a href="/candidate-quotes">Back to test quotes</a>
+<h1>Verify an option quote</h1>
+<p><a href="/alpaca-ranking-qa">Per-stock ranking QA (synthetic examples only)</a></p>
+<p>Check one exact option against a fresh test scan. This is an on-demand quote check, not a trade recommendation or streaming feed.</p>
+<details id="transfer-check">
+<summary>Check file transfer (optional)</summary>
+<p>Download a sample, then select that same file within 60 seconds. Use only the sample here. This checks the browser in this tab, even after hours. It does not verify a quote or start a scan.</p>
+<button id="transfer-start" type="button">Download test file</button>
+<label for="transfer-file">Select downloaded test file</label>
+<input id="transfer-file" type="file" accept=".json,application/json" disabled>
+<p id="transfer-status" role="status"></p>
+</details>
+<section>
+<h2>1. Pick the scanner contract</h2>
+<button id="load" type="button">Load latest test scan</button>
+<label for="contract">Contract</label><select id="contract" disabled><option value="">Load a test scan first</option></select>
+<button id="download" type="button" disabled>Download exact contract for quote lookup</button>
+<p id="scan-status" role="status"></p>
+<details>
+<summary>Scan and transfer timing</summary>
+<p>Times are UTC. Each interval starts at the previous event. A file selection request records the click. The browser can still be waiting for a file or permission. Only this tab keeps the last 24 events.</p>
+<pre id="transfer-timing" style="white-space:pre-wrap;overflow-wrap:anywhere">Load a scan to start.</pre>
+</details>
+<p id="stock-clock" role="timer" aria-live="off"></p>
+</section>
+<section>
+<h2>Where triggers stopped</h2>
+<p id="stop-summary">Load a test scan to see its trigger checks.</p>
+<ul id="stop-rows" hidden></ul>
+<p>A contract reaching quote review has not completed a timed 5/10/15 capture.</p>
+</section>
+<section>
+<h2>2. Bring back the manual quote</h2>
+<p>In the existing signed-in Quotes page, import the exact contract file as a scanner snapshot. Select <strong>Match contracts and fetch live quotes</strong>, then <strong>Export quotes for brokerage review</strong>. Import that quote-only file below. No account or order data belongs here.</p>
+<label for="quotes">Import quote-only JSON</label><input id="quotes" type="file" accept=".json,application/json" disabled>
+<p id="import-status" role="status"></p>
+<h3 id="result">No quote reviewed</h3>
+<p id="book"></p>
+<details id="details" hidden><summary>Quote evidence and checks</summary><p id="clocks"></p></details>
+</section>
+<section>
+<h2>3. Review private fallback evidence</h2>
+<p>Only for a fresh test stock trigger whose option source failed or is explicitly deferred to on-demand discovery. Import an exact quote-only file tied to this scan. It stays in this tab. This does not start broker polling or produce a scanner suggestion.</p>
+<label for="qa-purpose">Test purpose</label><select id="qa-purpose"><option value="strict">Strict strategy qualification (default)</option><option value="technical_transfer_only">Technical transport only (no recommendation or session credit)</option></select>
+<p>Technical-only mode can test one genuine fresh crossing without requiring a catalyst or momentum qualification. It does not count toward 5/5, change production, or authorize any trade.</p>
+<div id="trigger-shortcuts" role="group" aria-label="Current triggers that passed stock checks" hidden></div>
+<label for="manual-symbol">Triggered ticker</label><input id="manual-symbol" aria-describedby="discovery-clock" maxlength="10" autocomplete="off">
+<p id="discovery-clock" role="timer"></p>
+<label for="manual-expiry">Expiration</label><select id="manual-expiry"><option value="today">Same day</option><option value="week">1–7 days</option></select>
+<label for="manual-min">Minimum ask</label><input id="manual-min" type="number" min="0" step=".01" value=".10">
+<label for="manual-max">Maximum ask</label><input id="manual-max" type="number" min="0" step=".01" value="1.00">
+<label for="alpaca-discovery-file">Import Alpaca identities for deferred scans</label><input id="alpaca-discovery-file" type="file" accept=".json,application/json" disabled><p id="alpaca-discovery-result" role="status">Select a contract and download its request before fetching one Robinhood quote. Changing contracts clears the request.</p>
+<ul id="alpaca-identity-rows" aria-label="Discovered contracts, not verified"></ul>
+<label for="alpaca-exact">Exact discovered contract</label><select id="alpaca-exact"></select>
+<button id="alpaca-download" type="button" disabled>Download exact lookup request</button>
+<label for="manual-fallback-file">Import fallback quote-only JSON</label><input id="manual-fallback-file" type="file" accept=".json,application/json" disabled>
+<p id="manual-fallback-result" role="status">Select a fresh test scan and import a private quote-only file.</p>
+</section></div>
+<script type="module" src="./alpaca-quote-panel.js?v=20261223-delta"></script>
+</main></body></html>

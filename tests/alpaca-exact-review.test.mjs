@@ -1,0 +1,455 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {projectCandidates} from '../private-candidates.js';
+import {mountOnDemandQuotePanel} from '../alpaca-quote-panel.js';
+
+// Exercise the real test-route adapter, stock projection and panel without any provider I/O.
+const start=Date.parse('2026-12-17T18:20:00Z'), at=ms=>new Date(start+ms).toISOString();
+const raw={scan_id:'test-42',generated_at:at(5000),market_session:'OPEN',
+ candidates:[{ticker:'FIX',setup_qualified:true,direction:'UP',execution_state:'TRIGGERED',
+  bar_end:at(0),bar_complete:true,price:100,chain_status:'NOT_SCANNED',chain_attempted:false,options:[]}]};
+const stock=JSON.parse(execFileSync('python3',['-c',
+ 'import sys,json,isolated_option_route as r; print(json.dumps(r.defer_market(json.load(sys.stdin),[])))'],
+ {cwd:fileURLToPath(new URL('..',import.meta.url)),input:JSON.stringify(raw),encoding:'utf8'}));
+const batch=projectCandidates(stock,{environment:'isolated_test',includeStopReasons:true});
+const revision='sha256:'+'a'.repeat(64), expiry='2026-12-18';
+const packet={format:'isolated-quote-packet-v1',revision,batch,health:{scan_id:raw.scan_id,
+ generated_at:raw.generated_at,market_session:'OPEN',session_open_at:'2026-12-17T14:30:00Z',session_close_at:'2026-12-17T21:00:00Z'}};
+const discovery={format:'alpaca-discovery-only-v1',source:'alpaca_indicative',research_only:true,
+ quote_verification:'robinhood_on_demand_required',complete:true,
+ contracts:[101,102].map(strike=>({occ_symbol:'FIX261218C00'+strike+'000',ticker:'FIX',expiry,side:'call',strike})),
+ scan:{scan_id:raw.scan_id,generated_at:raw.generated_at,revision,source_commit:'b'.repeat(40),
+  bar_end:at(0),ticker:'FIX',mode:'week',discovered_at:at(7000)}};
+function observation(strike,receipt=12000){
+ const id='22222222-2222-4222-8222-222222222'+strike;
+ return {scan_id:raw.scan_id,received_at:at(receipt),instrument:{id,chain_symbol:'FIX',expiration_date:expiry,
+  type:'call',strike_price:String(strike),state:'active',tradability:'tradable',trade_value_multiplier:100,
+  sellout_datetime:'2026-12-18T20:45:00Z'},quote:{instrument_id:id,updated_at:at(receipt-500),
+  bid_price:.24,ask_price:.26,bid_size:4,ask_size:6,delta:.4,theta:-.05,volume:25}};
+}
+const pack=(...observations)=>({format:'robinhood-research-v1',coverage_mode:'observations_only',
+ accounts:[],bars:[],retrieved_at:at(13000),observations});
+async function panel(publication=packet,tabStorage){
+ const nodes=new Map(),calls=[],downloads=[];
+ const make=()=>({value:'',textContent:'',replaceChildren(...x){this.value=x[0]?.value||'';}});
+ const get=k=>{if(!nodes.has(k))nodes.set(k,make());return nodes.get(k);};
+ let clock=10000,tick;
+ mountOnDemandQuotePanel({getElementById:get,createElement:make},{
+  hostname:'0dte-options-command-center-test.h69htk56cq.workers.dev',
+  tabStorage,now:()=>start+clock,setInterval:f=>{tick=f;},download:f=>downloads.push(f),
+  fetch:async(url,opts)=>{assert.equal(opts.body,undefined);calls.push(url);
+   if(typeof publication==='function')return publication(url);
+   return Response.json(url.endsWith('isolated-quote-packet.json')?publication:stock);}});
+ await get('load').onclick();
+ for(const [k,v] of Object.entries({symbol:'FIX',expiry:'week',min:'.10',max:'1.00'}))get('manual-'+k).value=v;
+ const upload=async(id,data)=>{get(id).files=[{size:100,text:async()=>JSON.stringify(data)}];await get(id).onchange();};
+ return {get,calls,downloads,advance:(ms,render=true)=>{clock=ms;if(render)tick();},
+  discover:()=>upload('alpaca-discovery-file',discovery),
+  request:()=>get('alpaca-download').onclick(),
+  quote:(...obs)=>upload('manual-fallback-file',pack(...obs)),
+  message:()=>get('manual-fallback-result').textContent};
+}
+test('a sibling listed by Alpaca cannot satisfy the downloaded request',async()=>{
+ const p=await panel();await p.discover();p.request();p.advance(14000);
+ assert.equal(p.downloads[0].candidates[0].options[0].contract_id,discovery.contracts[0].occ_symbol);
+ await p.quote(observation(102));
+ assert.doesNotMatch(p.message(),/matched the ask range/);
+ await p.quote(observation(101),observation(102));
+ assert.doesNotMatch(p.message(),/matched the ask range/);
+ await p.quote(observation(101));
+ assert.match(p.message(),/1 matched the ask range/);
+ assert.equal(p.calls.length,2);
+});
+test('a deferred scan requires discovery, a request, and a subsequent receipt',async()=>{
+ const p=await panel();p.advance(14000);
+ await p.quote(observation(101));
+ assert.doesNotMatch(p.message(),/matched the ask range/);
+ await p.discover();
+ assert.equal(p.get('manual-fallback-file').disabled,true);
+ await p.quote(observation(101));
+ assert.doesNotMatch(p.message(),/matched the ask range/);
+ p.request();await p.quote(observation(101));
+ assert.doesNotMatch(p.message(),/matched the ask range/);
+});
+test('selection changes invalidate evidence, including pending file reads',async()=>{
+ const p=await panel();await p.discover();p.request();p.advance(14000);
+ await p.quote(observation(101));assert.match(p.message(),/1 matched/);
+ const input=p.get('manual-fallback-file'),select=p.get('alpaca-exact');
+ let resolve;input.files=[{size:100,text:()=>new Promise(r=>{resolve=r;})}];
+ const pending=input.onchange();
+ select.value=discovery.contracts[1].occ_symbol;select.onchange();
+ resolve(JSON.stringify(pack(observation(101))));await pending;
+ select.value=discovery.contracts[0].occ_symbol;select.onchange();
+ assert.equal(input.disabled,true);
+ assert.doesNotMatch(p.message(),/matched the ask range/);
+ assert.equal(p.calls.length,2);
+});
+test('repeating a lookup clears the earlier quote and starts a new receipt window',async()=>{
+ const p=await panel();await p.discover();p.request();p.advance(14000);
+ await p.quote(observation(101));assert.match(p.message(),/1 matched/);
+ p.request();assert.doesNotMatch(p.message(),/matched the ask range/);
+ await p.quote(observation(101));assert.match(p.message(),/Fetch a new quote/);
+ await p.discover();assert.equal(p.get('manual-fallback-file').disabled,true);
+ await p.get('load').onclick();
+ assert.equal(p.get('alpaca-download').disabled,true);
+ assert.doesNotMatch(p.message(),/matched the ask range/);
+});
+test('an impossible future receipt cannot become valid on a later clock tick',async()=>{
+ const p=await panel();await p.discover();p.request();
+ await p.quote(observation(101));assert.match(p.message(),/Fetch a new quote/);
+ p.advance(14000);assert.match(p.message(),/Fetch a new quote/);
+ await p.quote(observation(101));assert.match(p.message(),/1 matched/);
+});
+test('provider time and stock cutoff still expire independently of request and receipt',async()=>{
+ const p=await panel();await p.discover();p.request();p.advance(14000);
+ await p.quote(observation(101));assert.match(p.message(),/1 matched/);
+ p.advance(71501);assert.match(p.message(),/more than 60 seconds old/);
+ p.advance(480001);
+ assert.equal(p.get('alpaca-download').disabled,true);
+ assert.equal(p.get('manual-fallback-file').disabled,true);
+ assert.doesNotMatch(p.message(),/matched the ask range/);
+ assert.equal(p.calls.length,2);
+});
+
+test('only explicit, qualified isolated deferrals carry a display clock',()=>{
+ const opts={environment:'isolated_test',includeStopReasons:true};
+ assert.equal(batch.trigger_stops.rows[0].discovery_bar_end,at(0));
+ assert.equal(projectCandidates(stock,{includeStopReasons:true}).trigger_stops,undefined);
+ for(const change of [{setup_qualified:false},{bar_complete:false},{chain_attempted:true},
+  {chain_stop_reason:undefined},{option_route:undefined},{options:[{}]}]){
+  const altered={...stock,candidates:[{...stock.candidates[0],...change}]};
+  assert.equal(projectCandidates(altered,opts).trigger_stops.rows[0].discovery_bar_end,undefined);
+ }
+});
+test('the stock clock appears before discovery and survives a new request without restarting',async()=>{
+ const p=await panel();p.get('manual-symbol').onchange();
+ const clock=()=>p.get('discovery-clock').textContent;
+ assert.match(clock(),/FIX stock window 7:50/);
+ assert.equal(p.get('manual-fallback-file').disabled,true);
+ assert.equal(p.calls.length,1);
+ await p.discover();p.advance(60000);p.request();
+ assert.match(clock(),/7:00/);
+ assert.equal(p.get('manual-fallback-file').disabled,false);
+ p.advance(180000);p.request();assert.match(clock(),/5:00/);
+ p.advance(480001);assert.match(clock(),/Stock window closed/);
+ for(const id of ['alpaca-download','manual-fallback-file','alpaca-discovery-file'])assert.equal(p.get(id).disabled,true);
+ assert.equal(p.calls.length,2);
+});
+test('a late identity cannot open the expired bar while the scan itself is still fresh',async()=>{
+ const p=await panel();p.advance(480001);
+ assert.equal(p.get('alpaca-discovery-file').disabled,true);
+ await p.discover();
+ assert.equal(p.get('alpaca-download').disabled,true);
+ assert.equal(p.downloads.length,0);
+ assert.match(p.get('discovery-clock').textContent,/Stock window closed/);
+});
+
+test('a reload rejects an older public scan or a conflicting ID at the same time',async()=>{
+ const values=new Map();
+ const tab={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+ const first=await panel(packet,tab);
+ assert.match(first.get('scan-status').textContent,/test-42/);
+ await first.discover();first.request();
+ const change=(scan_id,generated_at)=>({...packet,
+  health:{...packet.health,scan_id,generated_at},batch:{...packet.batch,scan_id,generated_at}});
+ for(const other of [change('test-40',at(1000)),change('test-41',at(5000))]){
+  const reload=await panel(other,tab);
+  assert.doesNotMatch(reload.get('scan-status').textContent,/Scan test-/);
+  assert.equal(reload.get('alpaca-discovery-file').disabled,true);
+  assert.equal(reload.get('manual-fallback-file').disabled,true);
+  assert.equal(reload.calls.length,2);
+ }
+ assert.equal(values.size,1);
+ assert.deepEqual(JSON.parse([...values.values()][0]),{scan_id:raw.scan_id,generated_at:raw.generated_at});
+ const next=await panel(change('test-43',at(7000)),tab);
+ assert.match(next.get('scan-status').textContent,/test-43/);
+ assert.equal(next.calls.length,1);
+});
+
+test('an invalid or unavailable tab marker never authenticates or prevents a fresh publication',async()=>{
+ for(const tab of [
+  {getItem(){throw Error('disabled');},setItem(){throw Error('disabled');}},
+  {getItem:()=>'{',setItem(){}},
+  {getItem:()=>JSON.stringify({scan_id:'test-future',generated_at:at(100000)}),setItem(){}}
+ ]){
+  const p=await panel(packet,tab);
+  assert.match(p.get('scan-status').textContent,/Scan test-42/);
+  assert.equal(p.calls.length,1);
+ }
+});
+
+test('expired file selections are cleared before reading or fetching a snapshot',async()=>{
+ for(const id of ['alpaca-discovery-file','manual-fallback-file']){
+  const p=await panel();
+  if(id==='manual-fallback-file'){await p.discover();p.request();}
+  const before=p.calls.length,input=p.get(id);
+  let reads=0;
+  input.files=[{size:100,text:async()=>{reads++;return JSON.stringify(discovery);}}];
+  input.value='late.json';
+  p.advance(480001,false); // File picker suspended the one-second UI timer.
+  await input.onchange();
+  assert.equal(reads,0,id);
+  assert.equal(input.value,'');
+  assert.equal(p.calls.length,before);
+  assert.match(p.message(),/Stock window closed/);
+  assert.equal(p.get('alpaca-download').disabled,true);
+ }
+});
+test('expiry during the identity file read prevents a subsequent snapshot fetch',async()=>{
+ const p=await panel(),input=p.get('alpaca-discovery-file');
+ input.files=[{size:100,text:async()=>{p.advance(480001);return JSON.stringify(discovery);}}];
+ await input.onchange();
+ assert.equal(p.calls.length,1);
+ assert.match(p.message(),/Stock window closed/);
+ assert.equal(p.get('alpaca-download').disabled,true);
+});
+test('a ticker change during a read cancels the old lookup before fetching',async()=>{
+ const p=await panel(),input=p.get('alpaca-discovery-file');
+ input.files=[{size:100,text:async()=>{
+  p.get('manual-symbol').value='OTHER';
+  p.get('manual-symbol').onchange();
+  return JSON.stringify(discovery);
+ }}];
+ await input.onchange();
+ assert.equal(p.calls.length,1);
+ assert.equal(p.get('alpaca-download').disabled,true);
+ assert.doesNotMatch(p.message(),/Stock window closed/);
+});
+
+test('a quote read crossing the stock deadline clears its pending request',async()=>{
+ const p=await panel();await p.discover();p.request();
+ const input=p.get('manual-fallback-file');
+ input.files=[{size:100,text:async()=>{p.advance(480001,false);return JSON.stringify(pack(observation(101)));}}];
+ await input.onchange();
+ assert.equal(p.calls.length,2);
+ assert.match(p.message(),/Stock window closed/);
+ assert.equal(input.disabled,true);
+ assert.equal(p.get('alpaca-download').disabled,true);
+ assert.equal(p.get('alpaca-exact').value,'');
+});
+
+const timing=p=>p.get('transfer-timing').textContent;
+test('only an explicit stale response advises waiting for a new scan',async()=>{
+ const p=await panel(()=>Response.json({code:'STALE',error:'ignored'},{status:503}));
+ assert.match(p.get('scan-status').textContent,/scan is stale/);
+ assert.match(timing(p),/reported a stale scan/);
+ assert.doesNotMatch(timing(p),/ignored|file received/);
+ assert.equal(p.get('alpaca-discovery-file').disabled,true);
+ assert.equal(p.calls.length,2);
+ let count=0;
+ const q=await panel(()=>++count===1?Response.json({code:'STALE'},{status:503}):new Response('bad',{status:503}));
+ assert.doesNotMatch(q.get('scan-status').textContent,/stale/);
+ assert.match(timing(q),/unavailable/);
+});
+test('picker delay, read, stock fetch and quote review are distinct with no private content',async()=>{
+ const p=await panel(),input=p.get('alpaca-discovery-file');
+ input.onclick();
+ p.advance(11000);
+ input.files=[{name:'sensitive-name',size:100,text:async()=>{p.advance(11125);return JSON.stringify(discovery);}}];
+ await input.onchange();
+ p.request();
+ p.advance(14000);
+ p.get('manual-fallback-file').onclick();
+ await p.quote(observation(101));
+ const events=timing(p);
+ assert.match(events,/18:20:10.000Z.*selection requested[\s\S]+file received \(\+1000 ms\)/);
+ assert.match(events,/read complete \(\+125 ms\)[\s\S]+snapshot requested[\s\S]+snapshot received[\s\S]+Identities displayed/);
+ assert.match(events,/Exact request pinned[\s\S]+Quote · read complete[\s\S]+Using pinned stock[\s\S]+review finished/);
+ assert.doesNotMatch(events,/sensitive-name|FIX|test-42|2026-12-18|22222222|0\.26/);
+ assert.equal(p.calls.length,2);
+ assert.match(p.message(),/1 matched/);
+});
+test('a picker returning after expiry shows the wait, without a file read or lookup',async()=>{
+ const p=await panel();
+ p.get('alpaca-discovery-file').onclick();
+ p.advance(1061000,false);
+ await p.discover();
+ assert.match(timing(p),/file received \(\+1051000 ms\)[\s\S]+transfer discarded/);
+ assert.doesNotMatch(timing(p),/reading file|snapshot requested/);
+ assert.equal(p.calls.length,1);
+});
+test('cancel and reset keep timing bounded to the current scan',async()=>{
+ const p=await panel();
+ const input=p.get('alpaca-discovery-file');
+ for(let i=0;i<20;i++){input.onclick();input.oncancel();}
+ assert.equal(timing(p).split('\n').length,24);
+ assert.match(timing(p),/canceled/);
+ await p.get('load').onclick();
+ assert.doesNotMatch(timing(p),/selection/);
+ assert.equal(timing(p).split('\n').length,2);
+});
+test('a superseded read cannot append events to a new scan',async()=>{
+ const p=await panel(),input=p.get('alpaca-discovery-file');
+ let resolve;
+ input.files=[{size:100,text:()=>new Promise(r=>{resolve=r;})}];
+ const read=input.onchange();
+ assert.match(timing(p),/reading file/);
+ await p.get('load').onclick();
+ const after=timing(p);
+ resolve(JSON.stringify(discovery));await read;
+ assert.equal(timing(p),after);
+});
+
+test('strict review keeps the initial volume, spread and ask failures when a quote expires',async()=>{
+ const p=await panel();await p.discover();p.request();p.advance(14000);
+ const obs=observation(101);
+ Object.assign(obs.quote,{volume:0,bid_price:.15,ask_price:1.65});
+ await p.quote(obs);
+ assert.match(p.message(),/0 of 1 imported quotes passed/);
+ assert.match(p.message(),/volume below 20/i);
+ assert.match(p.message(),/bid.ask spread exceeds/i);
+ assert.match(p.message(),/ask above the selected maximum/i);
+ const history=timing(p);
+ assert.match(history,/review finished · strict · volume below 20/i);
+ assert.doesNotMatch(history,/technical only|FIX|1\.65|test-42|22222222/i);
+ p.advance(74000);
+ assert.match(p.message(),/more than 60 seconds old/);
+ assert.equal(timing(p),history);
+ assert.equal(p.calls.length,2);
+});
+test('strict review separates a range miss from a quote rejection and protects mismatches',async()=>{
+ const p=await panel();await p.discover();p.request();p.advance(14000);
+ const obs=observation(101);
+ Object.assign(obs.quote,{volume:20,bid_price:1.05,ask_price:1.10});
+ await p.quote(obs);
+ assert.match(p.message(),/1 of 1 imported quotes passed.*0 matched the ask range/);
+ assert.match(p.message(),/ask above the selected maximum/i);
+ assert.doesNotMatch(p.message(),/volume below|spread exceeds/i);
+ p.get('manual-max').value='1.10';p.advance(15000);
+ assert.match(p.message(),/1 matched the ask range/);
+ assert.doesNotMatch(p.message(),/ask above/i);
+ const sibling=observation(102);sibling.quote.volume=0;
+ await p.quote(sibling);
+ assert.match(p.message(),/does not match/);
+ assert.doesNotMatch(p.message(),/volume below|spread exceeds/i);
+ assert.equal(p.calls.length,2);
+});
+
+test('a qualifying neighbor cannot unlock either file picker for the selected ticker',async()=>{
+ const original=packet.batch.trigger_stops.rows[0];
+ for(const rows of [[original],[original,{...original,ticker:'OTHER',passed:false}],
+   [original,{...original,ticker:'OTHER',screened:1}],[original,{...original,ticker:'OTHER',published:1}],
+   [original,{...original,ticker:'OTHER'},{...original,ticker:'OTHER'}]]){
+  const p=await panel({...packet,batch:{...batch,trigger_stops:{...batch.trigger_stops,rows}}});
+  p.get('manual-symbol').value='OTHER';p.get('manual-symbol').onchange();
+  for(const id of ['alpaca-discovery-file','manual-fallback-file']){
+   const input=p.get(id);
+   assert.equal(input.disabled,true);
+   let reads=0;
+   input.files=[{size:1,text:async()=>{reads++;return '{}';}}];
+   await input.onchange();
+   assert.equal(reads,0);
+  }
+  assert.equal(p.calls.length,1);
+ }
+});
+
+test('a picker cannot carry a file into a new selection or a reloaded scan',async()=>{
+ for(const change of ['ticker','reload','purpose','expiry','request']){
+  const p=await panel();
+  if(change==='request'){await p.discover();p.request();}
+  const input=p.get(change==='request'?'manual-fallback-file':'alpaca-discovery-file');
+  input.onclick();
+  if(change==='reload')await p.get('load').onclick();
+  else if(change==='request'){p.advance(11000);p.request();}
+  else{
+   const node=p.get(({ticker:'manual-symbol',purpose:'qa-purpose',expiry:'manual-expiry'})[change]);
+   const prior=node.value;
+   node.value=({ticker:'OTHER',purpose:'technical_transfer_only',expiry:'today'})[change];node.onchange();
+   node.value=prior;node.onchange();
+  }
+  const count=p.calls.length;
+  let reads=0;
+  input.files=[{size:100,text:async()=>{reads++;return JSON.stringify(discovery);}}];
+  await input.onchange();
+  assert.equal(reads,0,change);
+  assert.equal(p.calls.length,count);
+  assert.doesNotMatch(timing(p),/FIX|261218|test-42/);
+ }
+});
+
+test('a suspended picker click checks expiry immediately and never starts late',async()=>{
+ const p=await panel();
+ p.advance(480001,false);
+ let stopped=false;
+ p.get('alpaca-discovery-file').onclick({preventDefault(){stopped=true;}});
+ assert.equal(stopped,true);
+ assert.equal(p.get('alpaca-discovery-file').disabled,true);
+ assert.doesNotMatch(timing(p),/file selection requested/);
+});
+
+test('a prepared, canceled and reopened picker still accepts one timely exact receipt',async()=>{
+ const p=await panel(),identities=p.get('alpaca-discovery-file'),quote=p.get('manual-fallback-file');
+ p.get('manual-symbol').onchange();
+ identities.onclick();identities.oncancel();identities.onclick();
+ await p.discover();
+ assert.equal(quote.disabled,true);
+ let reads=0;
+ quote.files=[{size:1,text:async()=>{reads++;return '{}';}}];
+ await quote.onchange();
+ assert.equal(reads,0);
+ p.request();quote.onclick();p.advance(14000);
+ await p.quote(observation(101));
+ assert.match(p.message(),/1 matched/);
+ assert.equal(p.calls.length,2);
+});
+
+test('the strict shortcut uses a current ticker without a lookup and disappears on expiry',async()=>{
+ const p=await panel(),box=p.get('trigger-shortcuts');
+ let buttons;
+ box.replaceChildren=(...nodes)=>{buttons=nodes;};
+ p.get('manual-symbol').value='';
+ p.get('qa-purpose').value='technical_transfer_only';p.get('qa-purpose').onchange();
+ assert.equal(box.hidden,true);
+ p.get('qa-purpose').value='strict';p.get('qa-purpose').onchange();
+ assert.equal(buttons.length,1);
+ assert.equal(buttons[0].textContent,'Use FIX');
+ buttons[0].onclick();
+ assert.equal(p.get('manual-symbol').value,'FIX');
+ assert.equal(p.get('alpaca-discovery-file').disabled,false);
+ assert.equal(p.get('manual-fallback-file').disabled,true);
+ assert.equal(p.calls.length,1);
+ assert.equal(p.downloads.length,0);
+ p.advance(480001);
+ assert.equal(box.hidden,true);
+ assert.equal(buttons.length,0);
+});
+
+test('a matched ask still flags a delta miss and preserves the first review without quote values',async()=>{
+ const p=await panel();await p.discover();p.request();p.advance(14000);
+ const obs=observation(101);obs.quote.delta=.2187;
+ await p.quote(obs);
+ assert.match(p.message(),/1 of 1 imported quotes passed.*1 matched the ask range/);
+ assert.match(p.message(),/absolute delta outside 0\.30–0\.50/);
+ const first=timing(p);
+ assert.match(first,/strict · absolute delta outside 0\.30–0\.50/);
+ assert.doesNotMatch(first,/2187|FIX|22222222|0\.26/);
+ p.advance(74000);
+ assert.match(p.message(),/more than 60 seconds old/);
+ assert.equal(timing(p),first);
+ assert.equal(p.calls.length,2);
+});
+test('delta feedback respects inclusive limits, independent ask misses and invalid signs',async()=>{
+ const p=await panel();await p.discover();p.request();p.advance(14000);
+ const obs=observation(101);
+ for(const delta of [.30,.50]){
+  obs.quote.delta=delta;await p.quote(obs);
+  assert.match(p.message(),/1 matched the ask range/);
+  assert.doesNotMatch(p.message(),/delta outside/);
+ }
+ obs.quote.delta=-.4;await p.quote(obs);
+ assert.match(p.message(),/0 of 1 imported quotes passed.*delta unavailable/);
+ assert.doesNotMatch(p.message(),/delta outside/);
+ Object.assign(obs.quote,{bid_price:1.05,ask_price:1.10,delta:.51});
+ await p.quote(obs);
+ assert.match(p.message(),/0 matched the ask range/);
+ assert.match(p.message(),/absolute delta outside 0\.30–0\.50/);
+ assert.match(p.message(),/ask above the selected maximum/);
+ const sibling=observation(102);sibling.quote.delta=.22;
+ await p.quote(sibling);
+ assert.match(p.message(),/does not match/);
+ assert.doesNotMatch(p.message(),/delta outside/);
+ assert.equal(p.calls.length,2);
+});

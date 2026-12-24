@@ -59,7 +59,9 @@ const assets = [
   "shadow-review-panel.js"
 ];
 if (process.env.INCLUDE_ISOLATED_QUOTE_REVIEW === 'true') {
-  assets.push("on-demand-option-quote.html", "on-demand-option-quote.js", "on-demand-option-quote-panel.js");
+  assets.push("on-demand-option-quote.html", "on-demand-option-quote.js", "on-demand-option-quote-panel.js", "manual-quote-fallback.js");
+  assets.push("alpaca-option-quote.html", "alpaca-quote-panel.js", "alpaca-discovery-handoff.js");
+  assets.push("alpaca-ranking-qa.html", "alpaca-ranking-qa.js", "alpaca-research-rank.js");
 }
 for (const file of assets) {
   if (!statSync(join(root, file)).isFile()) throw new Error('Missing browser asset: ' + file);

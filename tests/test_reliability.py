@@ -211,7 +211,7 @@ class ReliabilityTests(unittest.TestCase):
                 stage=Path(kwargs['cwd'])/'data'
                 for name in pipeline.FILES:(stage/name).write_text('[]' if name in ('scan-history.json','option-observations.json') else '{}')
                 (stage/'market-dashboard.json').write_text(json.dumps({'scan_id':'requested','generated_at':'now','coverage':{'stocks_received':206}}))
-            with patch.object(pipeline,'ROOT',root),patch.object(pipeline,'session_info',return_value={'session':'OPEN'}),patch.object(pipeline.subprocess,'run',side_effect=build),patch.object(pipeline,'validate',return_value={'status':'SUCCESS'}):
+            with patch.object(pipeline,'ROOT',root),patch.object(pipeline,'session_info',return_value={'session':'OPEN'}),patch.object(pipeline.subprocess,'run',side_effect=build), patch.object(pipeline, 'isolated_replacement', return_value=False),patch.object(pipeline,'validate',return_value={'status':'SUCCESS'}):
                 self.assertEqual(pipeline.run(),0)
                 self.assertEqual([x['scan_id'] for x in json.loads(receipt.read_text())],['previous','requested'])
                 saved=receipt.read_text()

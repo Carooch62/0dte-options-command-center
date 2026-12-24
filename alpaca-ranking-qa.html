@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Per-stock ranking QA · Isolated test</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10202b;color:#edf6fa}main{box-sizing:border-box;width:min(100%,44rem);margin:auto;padding:1.2rem}
+h1{font-size:1.7rem}a{color:#9bd8ff} section{background:#172d3b;border:1px solid #466072;border-radius:.9rem;margin:1rem 0;padding:1rem}
+label,button,select,input{display:block} button,select,input:not([type=checkbox]){box-sizing:border-box;width:100%;min-height:44px;font:inherit;margin:.5rem 0}
+p,li{line-height:1.5}li{margin:.8rem 0} [hidden]{display:none!important}
+</style></head><body><main>
+<p id="ranking-unavailable">Available on the isolated test dashboard only.</p>
+<div id="ranking-qa" hidden><a href="/alpaca-option-quote">Back to test quote verification</a><h1>Per-stock ranking QA</h1>
+<p><strong>Simulated data only.</strong> These are fixed fictional contracts, not live prices or suggestions. No broker requests, file uploads, strategy changes, trades, or session credit.</p>
+<section><h2>Test full contract sets</h2>
+<label for="ranking-min">Minimum ask</label><input id="ranking-min" type="number" min="0" step=".01" value=".10">
+<label for="ranking-max">Maximum ask</label><input id="ranking-max" type="number" min="0" step=".01" value="1.00">
+<label for="ranking-scenario">Synthetic evidence check</label><select id="ranking-scenario"><option value="complete">Complete quotes for both stocks</option><option value="missing-quote">Missing quote for stock A</option><option value="partial-discovery">Incomplete discovery for stock A</option><option value="stale-quote">Stale quote for stock A</option><option value="duplicate-quote">Duplicate quote for stock A</option></select>
+<label for="ranking-theta"><input id="ranking-theta" type="checkbox">Prefer lower theta decay when otherwise tied</label>
+<button id="ranking-run" type="button">Run synthetic ranking check</button>
+<p id="ranking-status" role="status"></p><ul id="ranking-results" aria-label="Synthetic per-stock research results"></ul>
+</section></div>
+<script type="module" src="./alpaca-ranking-qa.js?v=20261223-fixtures"></script>
+</main></body></html>
