@@ -24,3 +24,11 @@ python shadow_qualification.py /private/records.json /private/publications.json 
 ```
 
 The report counts one observation per scan and ticker. Candidates can be in both alternatives. Show the incremental groups, coverage, favorable fraction, mean, median and outlier sensitivity separately. A zero-observation group provides no performance estimate. No new scanner schedule or automatic broker requests are created. Historical reconstructions and prospective results must remain separate.
+
+## Holding time comparison
+
+Use each group's `matched` section for comparisons across exits. All three windows must have observations for the same scan and ticker. The original separate window summaries retain every available observation for coverage checks. Keep exclusions visible, especially near the session close.
+
+Compare five versus fifteen minutes first. Treat five versus ten and ten versus fifteen as secondary checks. Differences are earlier minus later directional stock moves in basis points. A higher value can mean a smaller loss. Equal values stay ties. A zero count yields no estimate. Repeat the comparison by session and without the largest move before drawing conclusions.
+
+Option research must remain separate. Before observing future outcomes, fix the exact displayed contract, scan, rank, build, filters, clocks, entry ask and quoted size. Use only authorized fresh same-contract bids with positive size at the designated exits. Keep missing observations missing. Apply costs consistently and distinguish a better exit from a profitable exit. Historical bar closes cannot substitute for bid and ask observations. No broker requests or exit decisions are made by this report.

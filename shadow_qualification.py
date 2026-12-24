@@ -167,6 +167,31 @@ def score(item, published_at, history):
     return output
 
 
+def matched_windows(selected):
+    """Compare the same observations at all exits, including ties and losses."""
+    from itertools import combinations
+    from statistics import mean, median
+
+    complete = [row['directional_bps'] for row in selected
+                if all(type(row['directional_bps'][m]) in (int, float)
+                       and math.isfinite(row['directional_bps'][m]) for m in WINDOWS)]
+    windows, pairs = {}, {}
+    for m in WINDOWS:
+        values = [item[m] for item in complete]
+        windows[m] = dict(positive=sum(v > 0 for v in values),
+                          mean_bps=mean(values) if values else None,
+                          median_bps=median(values) if values else None)
+    for early, late in combinations(WINDOWS, 2):
+        differences = [item[early] - item[late] for item in complete]
+        pairs[f'{early}_vs_{late}'] = dict(
+            earlier_higher=sum(v > 0 for v in differences),
+            later_higher=sum(v < 0 for v in differences), tied=differences.count(0),
+            mean_difference_bps=mean(differences) if differences else None,
+            median_difference_bps=median(differences) if differences else None)
+    return dict(observed=len(complete), excluded=len(selected) - len(complete),
+                windows=windows, pairs=pairs)
+
+
 def summarize(rows):
     """Each unit is one scan and ticker. A flat move is observed but not favorable."""
     from statistics import mean, median
@@ -182,7 +207,7 @@ def summarize(rows):
     result = {}
     for name, include in groups.items():
         selected = [r for r in rows if include(r)]
-        group = result[name] = {'selected': len(selected)}
+        group = result[name] = {'selected': len(selected), 'matched': matched_windows(selected)}
         for minutes in WINDOWS:
             observations = [r['directional_bps'][minutes] for r in selected]
             values = [v for v in observations if isinstance(v, (int, float))]
