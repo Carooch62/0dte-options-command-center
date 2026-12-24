@@ -94,7 +94,8 @@ export function buildPrivatePack(input,receipt,now=Date.now(),limit=1){
   retrieved_at:received_at,observations};
 }
 
-// The local command accepts one exact quote only. It never prints IDs or data.
+// The local command defaults to a single exact quote. Explicit capped cohorts
+// are local-only and require separate authorization outside this program.
 export async function readSelection(input,now=Date.now()){
  const {packet,stock,discovery,range,build,request,downloadedAt,chainData,pages}=input;
  const load=isolatedPacketLoader(async()=>packet,()=>now);
@@ -102,19 +103,42 @@ export async function readSelection(input,now=Date.now()){
  const {ticker:symbol,mode}=discovery.scan;
  return {selection:{batch,stock,discovery,symbol,mode,range,build},request,downloadedAt,chainData,pages};
 }
+// A caller-supplied cap only limits processing; it is not authorization.
+export function parseImportArgs(args){
+ const xs=[...args];
+ let limit=1;
+ if(xs.at(-1)?.startsWith('--max-contracts=')){
+  const raw=xs.pop().slice('--max-contracts='.length);
+  requireCheck(/^(?:[1-9]|1[0-9]|20)$/.test(raw),'Invalid quote cap');
+  limit=Number(raw);
+ }
+ const [command,output,...rest]=xs;
+ requireCheck(!rest.length&&((command==='check'&&!output)||
+  (command==='pack'&&typeof output==='string'&&output.length>0&&!output.startsWith('--'))),'Invalid arguments');
+ return {command,output,limit};
+}
+
+export async function runImportCommand(args,raw,now=Date.now()){
+ const {command,output,limit}=parseImportArgs(args);
+ const input=await readSelection(raw,now);
+ requireCheck(limit===1||input.request?.format==='isolated-pool-request-v1',
+  'Multiple-quote scope requires a complete pool');
+ if(command==='check'){
+  return {command,count:resolveRequest(input,now,limit).length};
+ }
+ const pack=buildPrivatePack(input,raw.receipt,now,limit);
+ return {command,output,count:pack.observations.length,pack};
+}
+
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  try{
-  const [,,command,output]=process.argv;
-  requireCheck((command==='check'&&!output)||(command==='pack'&&output),'Invalid arguments');
   const raw=JSON.parse(readFileSync(0,'utf8'));
-  const input=await readSelection(raw);
-  if(command==='check'){
-   resolveRequest(input);
-   console.log('One exact identity matched. No quote requested.');
+  const result=await runImportCommand(process.argv.slice(2),raw);
+  if(result.command==='check'){
+   console.log(result.count+' exact identities matched. No quote requested.');
   }else{
-   const pack=buildPrivatePack(input,raw.receipt);
-   writeFileSync(output,JSON.stringify(pack)+'\n',{flag:'wx',mode:0o600});
-   console.log('Private observation written. Dashboard review pending.');
+   writeFileSync(result.output,JSON.stringify(result.pack)+'\n',{flag:'wx',mode:0o600});
+   console.log(result.count+' private observations written. Dashboard review pending.');
   }
  }catch{
   console.error('Import refused. Check scope, pinned inputs, metadata, quote clocks and output path.');
