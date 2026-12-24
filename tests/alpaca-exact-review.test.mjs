@@ -416,3 +416,40 @@ test('the strict shortcut uses a current ticker without a lookup and disappears 
  assert.equal(box.hidden,true);
  assert.equal(buttons.length,0);
 });
+
+test('a matched ask still flags a delta miss and preserves the first review without quote values',async()=>{
+ const p=await panel();await p.discover();p.request();p.advance(14000);
+ const obs=observation(101);obs.quote.delta=.2187;
+ await p.quote(obs);
+ assert.match(p.message(),/1 of 1 imported quotes passed.*1 matched the ask range/);
+ assert.match(p.message(),/absolute delta outside 0\.30–0\.50/);
+ const first=timing(p);
+ assert.match(first,/strict · absolute delta outside 0\.30–0\.50/);
+ assert.doesNotMatch(first,/2187|FIX|22222222|0\.26/);
+ p.advance(74000);
+ assert.match(p.message(),/more than 60 seconds old/);
+ assert.equal(timing(p),first);
+ assert.equal(p.calls.length,2);
+});
+test('delta feedback respects inclusive limits, independent ask misses and invalid signs',async()=>{
+ const p=await panel();await p.discover();p.request();p.advance(14000);
+ const obs=observation(101);
+ for(const delta of [.30,.50]){
+  obs.quote.delta=delta;await p.quote(obs);
+  assert.match(p.message(),/1 matched the ask range/);
+  assert.doesNotMatch(p.message(),/delta outside/);
+ }
+ obs.quote.delta=-.4;await p.quote(obs);
+ assert.match(p.message(),/0 of 1 imported quotes passed.*delta unavailable/);
+ assert.doesNotMatch(p.message(),/delta outside/);
+ Object.assign(obs.quote,{bid_price:1.05,ask_price:1.10,delta:.51});
+ await p.quote(obs);
+ assert.match(p.message(),/0 matched the ask range/);
+ assert.match(p.message(),/absolute delta outside 0\.30–0\.50/);
+ assert.match(p.message(),/ask above the selected maximum/);
+ const sibling=observation(102);sibling.quote.delta=.22;
+ await p.quote(sibling);
+ assert.match(p.message(),/does not match/);
+ assert.doesNotMatch(p.message(),/delta outside/);
+ assert.equal(p.calls.length,2);
+});

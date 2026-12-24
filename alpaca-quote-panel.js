@@ -22,16 +22,18 @@ const describeReasons=keys=>keys.filter(k=>Object.hasOwn(quoteReasons,k)).map(k=
 // Explain only a single pinned observation after the strict review has decided.
 // A volume stop can mask an independent book failure. Reuse the same local quote checks.
 function strictDetails(r,batch,discovery,request,accepted,range,now){
- if(!discovery||!request||r.status!=='REVIEWED'||r.imported!==1||r.priceMatches)return '';
+ if(!discovery||!request||r.status!=='REVIEWED'||r.imported!==1)return '';
  const obs=accepted.observations[0],q=obs.quote,details=[];
+ const {ticker,option}=request;
+ const subject={...option,setup_context:{bar_end:discovery.scan.bar_end}};
+ const probe={...batch,candidates:[{ticker,options:[subject]}]};
+ const key=[ticker,option.expiry,option.side,option.strike].join(':');
+ const book=reviewOnDemandQuote(probe,key,accepted,now);
+ // A verified quote can match the ask range and still miss the strategy delta.
+ if(book.quote?.delta_check==='OUTSIDE_PREFERRED_RANGE')details.push('absolute delta outside 0.30–0.50');
  if(!r.checked){
   if(!(Number(q.volume)>=20))details.push(q.volume==null||String(q.volume).trim()===''||!Number.isFinite(Number(q.volume))?
    'volume unavailable':'volume below 20 contracts');
-  const {ticker,option}=request;
-  const subject={...option,setup_context:{bar_end:discovery.scan.bar_end}};
-  const probe={...batch,candidates:[{ticker,options:[subject]}]};
-  const key=[ticker,option.expiry,option.side,option.strike].join(':');
-  const book=reviewOnDemandQuote(probe,key,accepted,now);
   details.push(...describeReasons(book.reasons||[]));
   if(!details.length)details.push('contract checks failed');
  }
