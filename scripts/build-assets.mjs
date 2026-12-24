@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, writeFileSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, normalize } from 'node:path';
 
@@ -60,7 +60,7 @@ const assets = [
 ];
 if (process.env.INCLUDE_ISOLATED_QUOTE_REVIEW === 'true') {
   assets.push("on-demand-option-quote.html", "on-demand-option-quote.js", "on-demand-option-quote-panel.js", "manual-quote-fallback.js");
-  assets.push("alpaca-option-quote.html", "alpaca-quote-panel.js", "alpaca-discovery-handoff.js");
+  assets.push("alpaca-option-quote.html", "alpaca-quote-panel.js", "alpaca-pool-display.js", "alpaca-discovery-handoff.js");
   assets.push("alpaca-ranking-qa.html", "alpaca-ranking-qa.js", "alpaca-research-rank.js");
 }
 for (const file of assets) {
@@ -80,6 +80,12 @@ mkdirSync(output);
 for (const file of assets) copyFileSync(join(root, file), join(output, file));
 console.log('Prepared ' + assets.length + ' browser assets in public/');
 
-
-
-
+// Only the isolated build can stamp a prospective per-stock display.
+if (assets.includes('alpaca-option-quote.html') && process.env.GITHUB_SHA) {
+  const sha=process.env.GITHUB_SHA;
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw Error('Invalid test build');
+  const page=join(output,'alpaca-option-quote.html');
+  const html=readFileSync(page,'utf8');
+  if (html.split('__POOL_BUILD_SHA__').length!==2) throw Error('Missing isolated pool build stamp');
+  writeFileSync(page,html.replace('__POOL_BUILD_SHA__',sha));
+}

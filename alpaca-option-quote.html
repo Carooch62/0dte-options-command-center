@@ -71,6 +71,17 @@ p,li{line-height:1.5} #details{overflow-wrap:anywhere} [hidden]{display:none!imp
 <button id="alpaca-download" type="button" disabled>Download exact lookup request</button>
 <label for="manual-fallback-file">Import fallback quote-only JSON</label><input id="manual-fallback-file" type="file" accept=".json,application/json" disabled>
 <p id="manual-fallback-result" role="status">Select a fresh test scan and import a private quote-only file.</p>
+</section>
+<section>
+<h2>4. Compare the complete set for one stock</h2>
+<p>Use strict mode and load the identities above. Set your ask range before downloading the list. For the low-cost study use $0.10–$0.30. Skip the single-contract lookup when comparing the whole set.</p>
+<p id="pool-help">Local research only. This page sends no broker requests. Multiple quote lookups require separate approval.</p>
+<button type="button" id="pool-pin" data-build="__POOL_BUILD_SHA__" disabled>Download complete list</button>
+<label for="pool-file">Import one quote-only file covering every listed contract</label>
+<input id="pool-file" type="file" accept=".json,application/json" disabled>
+<p id="pool-result" role="status" style="overflow-wrap:anywhere"></p>
+<button type="button" id="pool-export" disabled>Save displayed rank for private review</button>
+<p>Save and freeze the file before the quote expires. Later bid observations are separate. Research results do not count as trades or completed sessions.</p>
 </section></div>
-<script type="module" src="./alpaca-quote-panel.js?v=20261223-delta"></script>
+<script type="module" src="./alpaca-quote-panel.js?v=20261223-pool"></script>
 </main></body></html>
