@@ -9,18 +9,23 @@ import tempfile
 # for validation/publication instead of spending the whole five-minute budget.
 OPTION_DEADLINE_SECONDS = 90
 
-def worker(folder, fetch):
+def worker(folder, fetch, *, retry=None):
     tickers=json.loads((folder/'tickers.json').read_text())
-    def one(index, ticker):
+    def one(index, ticker, request):
         (folder/f'{index}.started').touch()
-        result=fetch(ticker)
+        result=request(ticker)
         temporary=folder/f'{index}.tmp'
         temporary.write_text(json.dumps(result,allow_nan=False,separators=(',',':')))
         temporary.replace(folder/f'{index}.json')
+        return result.get('retry_deferred') is True
     with ThreadPoolExecutor(max_workers=4) as pool:
-        futures=[pool.submit(one,index,ticker) for index,ticker in enumerate(tickers)]
-        for future in futures:
-            future.result()
+        first=[pool.submit(one,index,ticker,fetch) for index,ticker in enumerate(tickers)]
+        # Keep the original ordering and the same subprocess deadline for both passes.
+        pending=[index for index,future in enumerate(first) if future.result()]
+        if retry is not None:
+            second=[pool.submit(one,index,tickers[index],retry) for index in pending]
+            for future in second:
+                future.result()
 
 def collect(rows, enrich, command, *, seconds=OPTION_DEADLINE_SECONDS):
     with tempfile.TemporaryDirectory(prefix='option-deadline-') as path:
@@ -38,7 +43,10 @@ def collect(rows, enrich, command, *, seconds=OPTION_DEADLINE_SECONDS):
         for index,row in enumerate(rows):
             result=folder/f'{index}.json'
             if result.is_file():
-                enrich(row,json.loads(result.read_text()))
+                observation=json.loads(result.read_text())
+                if observation.pop('retry_deferred',False):
+                    counts['timeouts_without_retry_result']=counts.get('timeouts_without_retry_result',0)+1
+                enrich(row,observation)
                 counts['completed']+=1
             elif not expired:
                 raise ValueError('Option worker exited without a selected result')

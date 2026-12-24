@@ -75,11 +75,17 @@ def record_error(ticker, stage, error):
 def market_session(now=None):
     return session_info(now)['session']
 
-def request_json(url, *, timeout=8, **kwargs):
+class DeferredTimeout(Exception):
+    """A first transport timeout with two attempts left in this scan."""
+
+
+def request_json(url, *, timeout=8, defer_first_timeout=False, start_attempt=0, **kwargs):
     if not hasattr(HTTP_CLIENT, 'session'):
         HTTP_CLIENT.session = requests.Session()
     session = HTTP_CLIENT.session
-    for attempt in range(3):
+    for attempt in range(start_attempt, 3):
+        if attempt:
+            time.sleep(min(2, .3 * 2 ** (attempt - 1) + random.uniform(0, .2)))
         try:
             # Keep sockets warm without carrying provider cookies between requests.
             session.cookies.clear()
@@ -90,7 +96,8 @@ def request_json(url, *, timeout=8, **kwargs):
             code = getattr(getattr(exc, 'response', None), 'status_code', None)
             if attempt == 2 or (code is not None and code != 429 and code < 500):
                 raise
-            time.sleep(min(2, .3 * 2 ** attempt + random.uniform(0, .2)))
+            if defer_first_timeout and attempt == 0 and isinstance(exc, requests.exceptions.Timeout):
+                raise DeferredTimeout from exc
 
 def alpaca_chart(t):
     key, secret = os.getenv('APCA_API_KEY_ID'), os.getenv('APCA_API_SECRET_KEY')
@@ -387,11 +394,11 @@ def parse_nasdaq_rows(rows, today, max_days=0):
     return out
 
 
-def nasdaq_options(t):
+def nasdaq_options(t, **retry_policy):
     today = datetime.now(ET).date()
     data = request_json(f'https://api.nasdaq.com/api/quote/{t}/option-chain',
                         params={'assetclass':'etf' if t in NASDAQ_ETF_TICKERS else 'stocks','limit':'1000'},
-                        headers={**HEADERS,'Referer':'https://www.nasdaq.com/'})
+                        headers={**HEADERS,'Referer':'https://www.nasdaq.com/'}, **retry_policy)
     rows = ((data.get('data') or {}).get('table') or {}).get('rows')
     if not isinstance(rows,list) or not rows: raise ValueError('empty Nasdaq chain')
     opts = parse_nasdaq_rows(rows,today,max_days=31)
@@ -401,12 +408,17 @@ def nasdaq_options(t):
     return {'contracts':opts,'source':'Nasdaq public chain','timestamp':None,
             'status':'SUCCESS' if any(o['dte']==0 for o in opts) else 'EMPTY_UNVERIFIED'}
 
-def options(t):
+def options(t, **retry_policy):
     failures=[]
     for provider_name,provider in (('nasdaq_options',nasdaq_options),):
         try:
-            result=provider(t); result['errors']=failures
+            result=provider(t, **retry_policy); result['errors']=failures
             return result
+        except DeferredTimeout as exc:
+            # Commit a real failure before retrying. The stage may end in the meantime.
+            return {'contracts':[], 'source':'Options providers unavailable', 'timestamp':None,
+                    'status':'SOURCE_FAILURE', 'retry_deferred':True,
+                    'errors':[provider_name+':'+type(exc.__cause__).__name__]}
         except Exception as exc:
             record_error(t,provider_name,exc); failures.append(provider_name+':'+type(exc).__name__)
     return {'contracts':[],'source':'Options providers unavailable','timestamp':None,

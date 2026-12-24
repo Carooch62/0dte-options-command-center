@@ -4,6 +4,7 @@ import os
 import time
 import sys
 from bounded_chains import collect, worker
+from functools import partial
 from datetime import datetime, timezone
 from pathlib import Path
 import scanner
@@ -63,5 +64,7 @@ def main():
     scanner.coverage(data);path.write_text(json.dumps(data,separators=(',',':'),allow_nan=False))
 
 if __name__=='__main__':
-    if len(sys.argv)==3 and sys.argv[1]=='--chain-worker': worker(Path(sys.argv[2]),scanner.options)
+    if len(sys.argv)==3 and sys.argv[1]=='--chain-worker':
+        worker(Path(sys.argv[2]), partial(scanner.options, defer_first_timeout=True),
+               retry=partial(scanner.options, start_attempt=1))
     else: main()
