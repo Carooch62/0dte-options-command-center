@@ -29,7 +29,7 @@ function fixture(){
   state.now+=state.delay;
   return {results:[{quote,close:{price:'999'}}]};
  };
- return {row,scan,quote,page,chain,calls,state,time,run:()=>captureEntry(scan,'FIX',read,()=>base+state.now*1000)};
+ return {row,scan,quote,page,chain,calls,state,time,read,run:()=>captureEntry(scan,'FIX',read,()=>base+state.now*1000)};
 }
 test('one exact request, original clocks, no promotion, private exclusive file',async()=>{
  const f=fixture(),x=await f.run();
@@ -134,4 +134,44 @@ test('mutations cannot redirect a pending read and overlapping calls are blocked
  await assert.rejects(study.capture(5,()=>{}));
  resolve({results:[]});await pending;
  assert.equal(study.report().observations[0].status,'IDENTITY_MISMATCH');
+});
+
+import {validationSession} from '../scripts/adaptive-session.mjs';
+function session(f){
+ const clock=()=>Date.parse(f.time(f.state.now)),start=clock();
+ return validationSession({start,entryStop:start+1800000,stop:start+2700000,read:f.read,clock});
+}
+test('one session binds all four reads and refuses retries',async()=>{
+ const f=fixture(),s=session(f);
+ const [x]=await s.examine(f.scan);
+ assert.equal(x.record.status,'OBSERVED_ONLY');
+ assert.equal(s.plan().length,3);
+ await assert.rejects(s.examine(f.scan));
+ for(const m of [5,10,15]){
+  f.state.now=22+m*60;f.quote.updated_at=f.time(f.state.now);
+  const r=await s.checkpoint(m);
+  assert.equal(r.observations.find(x=>x.key===String(m)).status,'CAPTURED');
+  await assert.rejects(s.checkpoint(m));
+ }
+ assert.equal(f.calls.filter(x=>x[0]==='get_option_quotes').length,4);
+});
+test('same bar republication and more than five distinct triggers consume no extra budget',async()=>{
+ const f=fixture(),s=session(f);f.row.price=2.51;
+ for(let i=0;i<7;i++){
+  f.scan.scan_id='test-'+i;f.row.bar_end=f.time(i);
+  assert.equal((await s.examine(f.scan)).length,i<5?1:0);
+  f.scan.scan_id+='-again';assert.deepEqual(await s.examine(f.scan),[]);
+ }
+ assert.equal(f.calls.length,10);
+});
+test('a late close, expired session or failed quote cannot cause another request',async()=>{
+ const f=fixture(),s=session(f);f.scan.session_close_at=f.time(800);
+ assert.equal((await s.examine(f.scan))[0].status,'INSUFFICIENT_TIME');
+ assert.equal(f.calls.length,0);
+ f.scan.session_close_at=f.time(8400);f.quote.bid_size=0;
+ assert.equal((await s.examine(f.scan))[0].status,'ENTRY_FAILED');
+ await assert.rejects(s.examine(f.scan));await assert.rejects(s.checkpoint(5));
+ assert.equal(f.calls.length,3);
+ const x=fixture(),session2=session(x);x.state.now+=1800;
+ await assert.rejects(session2.examine(x.scan));assert.equal(x.calls.length,0);
 });
