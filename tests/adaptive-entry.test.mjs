@@ -75,3 +75,63 @@ test('call side selects the nearest higher strike',async()=>{
  f.quote.instrument_id=f.page.instruments[2].id;f.quote.delta='0.40';
  const entry=await f.run();assert.equal(entry.strike,3);assert.equal(entry.side,'call');
 });
+
+import {openStudy} from '../scripts/adaptive-checkpoints.mjs';
+async function follow(){
+ const f=fixture(),e=await f.run(),clock=()=>Date.parse(f.time(f.state.now));
+ const study=openStudy(e,clock);
+ const read=async(name,args)=>{
+  assert.equal(name,'get_option_quotes');assert.deepEqual(args,{instrument_ids:[e.instrument_id]});
+  return {results:[{quote:{...f.quote,updated_at:f.time(f.state.now),bid_price:'0.22',ask_price:'0.24'}}]};
+ };
+ return {...f,e,study,clock,read};
+}
+test('anchor to receipt, use bid versus ask and keep results private',async()=>{
+ const {study,e,state,read}=await follow();
+ for(const m of [5,10,15]){
+  state.now=22+m*60;
+  const r=await study.capture(m,read),x=r.observations.find(x=>+x.key===m);
+  assert.equal(x.status,'CAPTURED');assert.equal(x.gross_change_per_standard_contract,2);
+  assert.equal(x.gross_change_pct,10);assert.equal(r.strategy_credit,false);
+  assert.ok(!JSON.stringify(r).includes(e.instrument_id));
+  await assert.rejects(study.capture(m,read));
+ }
+ const dir=mkdtempSync(join(tmpdir(),'study-')),path=join(dir,'result.json');
+ try{study.save(path);assert.equal(statSync(path).mode&511,384);assert.throws(()=>study.save(path));}
+ finally{rmSync(dir,{recursive:true,force:true});}
+});
+test('never backfill, retry or request a checkpoint beyond the cutoff',async()=>{
+ const {study,state,e,clock,time}=await follow();
+ const limited=openStudy({...e,deadline:time(622)},clock);
+ assert.equal(limited.report().observations.length,1);
+ let count=0;const fail=async()=>{count++;throw Error('transport');};
+ state.now=321;await assert.rejects(study.capture(5,fail));
+ state.now=383;await assert.rejects(study.capture(5,fail));
+ assert.equal(study.report().observations[0].status,'MISSING');
+ state.now=622;await assert.rejects(limited.capture(10,fail));
+ assert.equal((await study.capture(10,fail)).observations[1].status,'READ_FAILED');
+ await assert.rejects(study.capture(10,fail));assert.equal(count,1);
+});
+test('wrong IDs, stale or future books, shallow quotes and late responses produce no return',async()=>{
+ for(const change of [{instrument_id:'other'},{bid_size:0},{ask_size:0},{bid_price:1},{updated_at:'invalid'},
+  {updated_at:'2026-12-24T15:45:21Z'},{updated_at:'2026-12-24T15:45:23Z'},{late:true},{duplicate:true}]){
+  const {study,state,read}=await follow();state.now=322;
+  const r=await study.capture(5,async(...args)=>{
+   const d=await read(...args);Object.assign(d.results[0].quote,change);
+   if(change.late)state.now+=61;
+   if(change.duplicate)d.results.push(d.results[0]);
+   return d;
+  });
+  assert.notEqual(r.observations[0].status,'CAPTURED');
+  assert.equal(r.observations[0].gross_change_pct,undefined);
+ }
+});
+test('mutations cannot redirect a pending read and overlapping calls are blocked',async()=>{
+ const {study,state,e,quote}=await follow();state.now=322;e.instrument_id='changed';
+ let resolve;
+ const pending=study.capture(5,(_,args)=>{assert.equal(args.instrument_ids[0],quote.instrument_id);
+  return new Promise(r=>{resolve=r;});});
+ await assert.rejects(study.capture(5,()=>{}));
+ resolve({results:[]});await pending;
+ assert.equal(study.report().observations[0].status,'IDENTITY_MISMATCH');
+});
