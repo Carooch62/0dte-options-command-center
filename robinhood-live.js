@@ -327,7 +327,7 @@ export async function handleRobinhood(request,env){
    stage='snapshot_parse';const snapshot=JSON.parse(raw),stock=discoveryStock(snapshot,ticker);
    if(!stock)return reply({ok:true,status:'STOCK_SETUP_UNVERIFIED',ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,ask_range:askRange,reason:'Fresh qualified stock setup unavailable'});
    stage='provider_client';const call=await marketClient(saved.access_token,['get_option_chains','get_option_instruments','get_option_quotes'],saved.expires_at);
-   stage='provider_discovery';const result=await discoverOptionWatch(stock,call,Date.now(),12,askRange);
+   stage='provider_discovery';const result=await discoverOptionWatch(stock,call,Date.now(),12,askRange,Date.now);
    if(!discoveryStock(snapshot,ticker)||result.status==='VERIFIED_WATCH'&&Date.now()-Date.parse(result.best?.quote_updated_at)>60000)
     return reply({ok:true,status:'STOCK_SETUP_UNVERIFIED',ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,ask_range:askRange,reason:'Stock setup or quote expired during verification'});
    return reply({ok:true,ticker,scan_id:snapshot.scan_id,generated_at:snapshot.generated_at,ask_range:askRange,stock_state:stock.execution_state,...result,limitation:'Best only when every near-ATM contract within 3% of the scan price in the nearest available expiration within seven calendar days has a verified quote and there are at most 20. More than 20 returns coverage unverified. WATCH is research, not an entry trigger. Greeks have no separate calculation clock; confirm in Robinhood before trading.'});
