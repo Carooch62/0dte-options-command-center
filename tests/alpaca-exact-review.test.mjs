@@ -682,3 +682,31 @@ test('original packet and stock work without editing the downloaded request',asy
  const other=await readSelection(changed,start+15500);
  assert.throws(()=>resolveRequest(other,start+15500));
 });
+
+import {parseImportArgs,runImportCommand} from '../scripts/robinhood-pool-import.mjs';
+test('CLI defaults to one; explicit cap is numeric, bounded and never inferred',()=>{
+ assert.deepEqual(parseImportArgs(['check']),{command:'check',output:undefined,limit:1});
+ assert.equal(parseImportArgs(['pack','private.json','--max-contracts=20']).limit,20);
+ for(const arg of ['0','21','-1','1.5','02','all','','2e1',' 2'])assert.throws(()=>parseImportArgs(['check','--max-contracts='+arg]));
+ for(const args of [['check','--max-contracts=2','--max-contracts=3'],['pack','--max-contracts=2'],['check','unrelated'],['pack','private.json','extra']])assert.throws(()=>parseImportArgs(args));
+});
+test('CLI complete pool preflight and packing require explicit adequate cap',async()=>{
+ const {input,receipt}=await brokerFixture();
+ const raw={...input,...input.selection,packet,receipt};
+ await assert.rejects(runImportCommand(['check'],raw,start+15000),/exceeds scope/);
+ assert.equal((await runImportCommand(['check','--max-contracts=2'],raw,start+15000)).count,2);
+ await assert.rejects(runImportCommand(['pack','private.json'],raw,start+17000),/exceeds scope/);
+ const out=await runImportCommand(['pack','private.json','--max-contracts=2'],raw,start+17000);
+ assert.equal(out.count,2);assert.equal(out.pack.observations.length,2);
+ assert.deepEqual(out.pack.accounts,[]);assert.deepEqual(out.pack.bars,[]);
+ // Explicit cap does not permit partial data.
+ const missing=structuredClone(raw);missing.receipt.data.results.pop();
+ await assert.rejects(runImportCommand(['pack','private.json','--max-contracts=20'],missing,start+17000),/Missing or extra/);
+});
+test('CLI sample remains single-observation even when a larger cap is supplied',async()=>{
+ const {input,receipt}=await brokerFixture(true);
+ const raw={...input,...input.selection,packet,receipt};
+ assert.equal((await runImportCommand(['check'],raw,start+15500)).count,1);
+ await assert.rejects(runImportCommand(['check','--max-contracts=2'],raw,start+15500),/complete pool/);
+ assert.equal((await runImportCommand(['pack','private.json'],raw,start+17000)).count,1);
+});
