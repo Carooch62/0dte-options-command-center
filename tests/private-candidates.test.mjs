@@ -69,3 +69,23 @@ test('batch respects published contract scores, two per ticker, global 20 and di
 test('old price-only batches are rejected until a screened batch is regenerated',async()=>{
  const p=projectCandidates({generated_at:'2026-10-14T14:00:00Z',candidates:[]});delete p.selection_policy;await assert.rejects(readSnapshot(Response.json(p)),/batch/);
 });
+
+test('chain-only delta is handed off as pending without touching the other research gates',async()=>{
+ const pending={...research,delta_ok:false,delta:0,greeks_verified:false};
+ const make=o=>projectCandidates({scan_id:'replay',generated_at:'2026-11-20T14:35:00Z',candidates:[{ticker:'SPY',options:[{...c,ask:.20,...o}]}]},{manualDeltaHandoff:true});
+ const batch=make(pending);
+ assert.equal(batch.included_contracts,1);
+ const automatic=projectCandidates({generated_at:batch.generated_at,candidates:[{ticker:'SPY',options:[{...c,ask:.20,...pending}]}]});
+ assert.equal(automatic.included_contracts,0);
+ assert.equal(automatic.selection_policy,'published-research-screens-v1');
+ assert.equal(batch.pending_broker_delta_contracts,1);
+ assert.equal(batch.candidates[0].options[0].scanner_delta_status,'AWAITING_BROKER_DELTA');
+ assert.deepEqual(await readSnapshot(Response.json(batch)),batch);
+ for(const rejected of [{...pending,delta_verified:true},{...pending,delta:.12},{...pending,quote_valid:false},{...pending,usable_spread:false},{...pending,volume:19},{...pending,near_atm:false},{...pending,dte:15}]){
+  assert.equal(make(rejected).included_contracts,0);
+ }
+ const legacy={...make(research),selection_policy:'published-research-screens-v1'};
+ assert.deepEqual(await readSnapshot(Response.json(legacy)),legacy);
+ const invalid=structuredClone(batch);delete invalid.candidates[0].options[0].scanner_delta_status;
+ await assert.rejects(readSnapshot(Response.json(invalid)),/delta status/i);
+});

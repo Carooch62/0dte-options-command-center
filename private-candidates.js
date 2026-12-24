@@ -10,9 +10,9 @@ export function contractRequest(body){
  });
  const keys=rows.map(c=>JSON.stringify(c));if(new Set(keys).size!==keys.length)throw Error('Duplicate contract identity');return rows;
 }
-export function projectCandidates(snapshot){
+export function projectCandidates(snapshot,{manualDeltaHandoff=false}={}){
  if(!Array.isArray(snapshot?.candidates)||!Number.isFinite(Date.parse(snapshot.generated_at)))throw Error('Scanner snapshot is invalid');
- const selected=[],seen=new Set(),groups=[];let total=0,priceQualifying=0,eligible=0;
+ const selected=[],seen=new Set(),groups=[];let total=0,priceQualifying=0,eligible=0,pending=0;
  for(const c of snapshot.candidates){
   const screened=[];
   for(const o of [...(c.options||[]),...Object.values(c.expiry_groups||{}).flatMap(g=>g?.options||[])]){
@@ -20,27 +20,32 @@ export function projectCandidates(snapshot){
    const key=JSON.stringify(identity);if(seen.has(key))continue;seen.add(key);total++;
    const ask=num(o.ask);if(!(ask>0&&ask<=.30))continue;priceQualifying++;
    // Reuse published research screens; never turn absent evidence into a pass.
-   if(o.quote_valid!==true||o.near_atm!==true||o.delta_ok!==true||o.usable_spread!==true||!(num(o.volume)>=20)||!Number.isInteger(o.dte)||o.dte<0||o.dte>14)continue;
-   eligible++;screened.push({identity,option:o,ask});
+   if(o.quote_valid!==true||o.near_atm!==true||o.usable_spread!==true||!(num(o.volume)>=20)||!Number.isInteger(o.dte)||o.dte<0||o.dte>14)continue;
+   // Only the explicit public chain-only sentinel may await a private check.
+   // Never override a verified out-of-range delta or accept absent screening metadata.
+   const needsDelta=manualDeltaHandoff&&o.delta_ok===false&&o.greeks_verified===false&&o.delta_verified!==true&&num(o.delta)===0;
+   if(o.delta_ok!==true&&!needsDelta)continue;
+   eligible++;if(needsDelta)pending++;screened.push({identity,option:o,ask,needsDelta});
   }
-  screened.sort((a,b)=>(Number.isFinite(num(b.option.contract_score))?num(b.option.contract_score):-Infinity)-(Number.isFinite(num(a.option.contract_score))?num(a.option.contract_score):-Infinity));
+  screened.sort((a,b)=>Number(a.needsDelta)-Number(b.needsDelta)||(Number.isFinite(num(b.option.contract_score))?num(b.option.contract_score):-Infinity)-(Number.isFinite(num(a.option.contract_score))?num(a.option.contract_score):-Infinity));
   if(screened.length)groups.push(screened);
  }
  const perTicker=new Map();
- for(const group of groups)for(const {identity,option,ask} of group){
+ for(const group of groups)for(const {identity,option,ask,needsDelta} of group){
   if(selected.length>=20)break;
   if((perTicker.get(identity.ticker)||0)>=2)continue;
   perTicker.set(identity.ticker,(perTicker.get(identity.ticker)||0)+1);
-  selected.push({ticker:identity.ticker,options:[{contract_id:option.contract_id||`${identity.ticker} ${identity.strike} ${identity.side} ${identity.expiry}`,...identity,scanner_ask:ask}]});
+  selected.push({ticker:identity.ticker,options:[{contract_id:option.contract_id||`${identity.ticker} ${identity.strike} ${identity.side} ${identity.expiry}`,...identity,scanner_ask:ask,...(manualDeltaHandoff?{scanner_delta_status:needsDelta?'AWAITING_BROKER_DELTA':'PUBLISHED_DELTA_PASSED'}:{})}]});
  }
- return {format:'candidate-identities-v1',selection_policy:'published-research-screens-v1',environment:'production',source:'main / market-dashboard.json',generated_at:snapshot.generated_at,scan_id:snapshot.scan_id??null,market_session:snapshot.market_session??null,candidates:selected,scanned_contracts:total,price_qualifying_contracts:priceQualifying,research_rejected_contracts:priceQualifying-eligible,total_contracts:eligible,qualifying_contracts:eligible,included_contracts:selected.length,omitted_contracts:eligible-selected.length,max_per_ticker:2,selection:'Research ask > $0 and <= $0.30; published quote, volume >=20, near-ATM, delta and usable-spread checks required; DTE 0–14. At most 2 per ticker, using scanner ticker order and published contract scores. Live quote and trading eligibility remain separate.',ranking_effect:'NONE'};
+ return {format:'candidate-identities-v1',selection_policy:manualDeltaHandoff?'private-delta-handoff-v2':'published-research-screens-v1',environment:'production',source:'main / market-dashboard.json',generated_at:snapshot.generated_at,scan_id:snapshot.scan_id??null,market_session:snapshot.market_session??null,candidates:selected,scanned_contracts:total,price_qualifying_contracts:priceQualifying,research_rejected_contracts:priceQualifying-eligible,total_contracts:eligible,qualifying_contracts:eligible,...(manualDeltaHandoff?{pending_broker_delta_contracts:pending}:{}),included_contracts:selected.length,omitted_contracts:eligible-selected.length,max_per_ticker:2,selection:`Research ask > $0 and <= $0.30; published quote, volume >=20, near-ATM${manualDeltaHandoff?' and usable-spread checks required; known public delta must pass, missing public delta requires private review':', delta and usable-spread checks required'}; DTE 0–14. At most 2 per ticker, using scanner ticker order and published contract scores. Live quote and trading eligibility remain separate.`,ranking_effect:'NONE'};
 }
 
 export function validateBatch(s){
- if(s?.format!=='candidate-identities-v1'||s.selection_policy!=='published-research-screens-v1'||s.max_per_ticker!==2||!Number.isFinite(Date.parse(s.generated_at))||!Array.isArray(s.candidates)||s.candidates.length>20)throw Error('Invalid candidate batch');
+ if(s?.format!=='candidate-identities-v1'||!['published-research-screens-v1','private-delta-handoff-v2'].includes(s.selection_policy)||s.max_per_ticker!==2||!Number.isFinite(Date.parse(s.generated_at))||!Array.isArray(s.candidates)||s.candidates.length>20)throw Error('Invalid candidate batch');
  const contracts=[],counts=new Map();
  for(const c of s.candidates){if(!Array.isArray(c.options)||c.options.length!==1||!(num(c.options[0].scanner_ask)>0&&num(c.options[0].scanner_ask)<=.30))throw Error('Invalid batch selection');counts.set(c.ticker,(counts.get(c.ticker)||0)+1);if(counts.get(c.ticker)>2)throw Error('Invalid ticker batch limit');contracts.push({...c.options[0],ticker:c.ticker});}
  if(contracts.length)contractRequest({contracts});
+ if(s.selection_policy==='private-delta-handoff-v2'&&(!Number.isInteger(s.pending_broker_delta_contracts)||s.pending_broker_delta_contracts<contracts.filter(c=>c.scanner_delta_status==='AWAITING_BROKER_DELTA').length||s.pending_broker_delta_contracts>s.total_contracts||contracts.some(c=>!['AWAITING_BROKER_DELTA','PUBLISHED_DELTA_PASSED'].includes(c.scanner_delta_status))))throw Error('Invalid batch delta status');
  if(s.included_contracts!==contracts.length||!Number.isInteger(s.total_contracts)||s.total_contracts<contracts.length||s.omitted_contracts!==s.total_contracts-contracts.length||s.qualifying_contracts!==s.total_contracts)throw Error('Invalid batch coverage');
  return s;
 }

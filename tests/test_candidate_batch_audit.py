@@ -31,6 +31,20 @@ class CandidateAuditTests(unittest.TestCase):
     def test_future_expiry_source_is_audited(self):
         self.assertEqual(module.audit(*fixtures())['status'], 'PASS')
 
+    def test_missing_delta_may_be_audited_as_pending_but_not_as_passed(self):
+        source, batch = fixtures()
+        row = source['candidates'][0]['expiry_groups']['week']['options'][0]
+        row.update(delta=0, delta_ok=False, delta_verified=False, greeks_verified=False)
+        batch.update(selection_policy='private-delta-handoff-v2', pending_broker_delta_contracts=1)
+        selected = batch['candidates'][0]['options'][0]
+        selected['scanner_delta_status'] = 'AWAITING_BROKER_DELTA'
+        self.assertEqual(module.audit(source, batch)['status'], 'PASS')
+        selected['scanner_delta_status'] = 'PUBLISHED_DELTA_PASSED'
+        self.assertIn('candidates', module.audit(source, batch)['mismatched_fields'])
+        selected['scanner_delta_status'] = 'AWAITING_BROKER_DELTA'
+        row['delta'] = .10
+        self.assertEqual(module.audit(source, batch)['status'], 'FAIL')
+
     def test_selected_identity_ask_and_counters_cannot_drift(self):
         for field, value in [('strike', 11), ('scanner_ask', .3), ('contract_id', 'OTHER')]:
             s, b = fixtures()
