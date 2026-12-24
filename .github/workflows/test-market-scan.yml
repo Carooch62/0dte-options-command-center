@@ -6,8 +6,9 @@ on:
     paths: ['.github/workflows/test-market-scan.yml']
   workflow_dispatch:
   schedule:
-    # 9:40 a.m. ET across daylight and standard time. GitHub may queue scheduled runs late.
-    - cron: '40 13,14 * * 1-5'
+    # Target a completed 10:10 bar for the 10:15 ET isolated QA check.
+    - cron: '11 10 * * 1-5'
+      timezone: America/New_York
 permissions:
   contents: write
 concurrency:
@@ -23,11 +24,14 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "$EVENT_NAME" = schedule ] && [ "$(TZ=America/New_York date +%H)" != "09" ]; then
-            echo 'run_scan=false' >> "$GITHUB_OUTPUT"
-          else
-            echo 'run_scan=true' >> "$GITHUB_OUTPUT"
+          local_clock="$(TZ=America/New_York date '+%u %H%M %FT%T%z')"
+          read -r weekday hhmm started <<< "$local_clock"
+          run_scan=true
+          if [[ "$EVENT_NAME" == schedule && ( "$weekday" -gt 5 || "$hhmm" < 1011 || "$hhmm" > 1025 ) ]]; then
+            run_scan=false
           fi
+          echo "event=$EVENT_NAME gate_started=$started scheduled_window=1011-1025_ET run_scan=$run_scan" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "run_scan=$run_scan" >> "$GITHUB_OUTPUT"
   scan:
     needs: gate
     if: needs.gate.outputs.run_scan == 'true'
