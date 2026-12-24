@@ -1,3 +1,4 @@
+import {bindPoolEntry,poolHistory,poolRank} from './pool-checkpoints.mjs';
 import {askInRange,isUncappedQaRange} from '../contract-ask-range.js';
 import {createHash} from 'node:crypto';
 import {SUGGESTION_MINUTES,suggestionIntradayWindows} from '../isolated-suggestion-handoff.js';
@@ -48,7 +49,7 @@ function book(raw, contract, lower, upper, phase) {
 }
 // Call only on a same-run render handoff or an explicitly designated replay.
 // Its digest detects later edits; it is not proof that an input was actually rendered.
-export function freezeSuggestion(input, now = Date.now()) {
+export function freezeSuggestion(input, now = Date.now(), entryPack) {
  const {display:d, quote:q, future_sessions:future=[]}=input;
  good(['ISOLATED_DISPLAY','PINNED_REPLAY'].includes(d?.cohort), 'Missing display/replay classification');
  const stock=session(d.session), c=symbol(d.contract), at=clock(d.rendered_at), generated=clock(d.generated_at), bar=clock(d.bar_end);
@@ -101,11 +102,19 @@ export function freezeSuggestion(input, now = Date.now()) {
   standard_contract:!!executable, contract_multiplier:executable?100:null,
   round_trip_fees_per_contract:amount(input.round_trip_fees_per_contract)?input.round_trip_fees_per_contract:null,
   checkpoints};
+ if(rank_version===poolRank&&d.cohort==='ISOLATED_DISPLAY'){
+  good(executable&&scan_revision&&d.display_label==='DELTA_SCREENED','Unverified pool entry');
+  record.entry_binding=bindPoolEntry(input,entryPack);
+ }
  return {...record, capture_id:digest(record)};
 }
 export function matchCheckpoints(frozen, quoteHistory, now=Date.now()) {
  const {capture_id,...record}=frozen??{};
  good(record.format==='isolated-suggestion-capture-v1' && capture_id===digest(record), 'Modified or invalid frozen capture');
+ // A normalized price array lacks the original broker identities. Only the
+ // raw private pack can supply checkpoint evidence for this display type.
+ if(record.rank_version===poolRank&&record.cohort==='ISOLATED_DISPLAY')
+  quoteHistory=poolHistory(record,quoteHistory);
  good(Array.isArray(quoteHistory) && quoteHistory.length<=2000 && Number.isFinite(now) && now>=clock(record.frozen_at), 'Invalid quote history or evaluation time');
  const markouts={}, diagnostics={};
  for(const plan of record.checkpoints){

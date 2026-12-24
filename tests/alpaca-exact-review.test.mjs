@@ -486,9 +486,11 @@ test('complete strict display freezes exactly the rendered stock leader and the 
  assert.equal(entry.quote.received_at,two.received_at);
  assert.equal(entry.quote.observed_at,two.quote.updated_at);
  assert.equal(JSON.stringify(entry).includes(two.instrument.id),false);
- const frozen=freezeSuggestion(entry,start+26000);
+ const frozen=freezeSuggestion(entry,start+26000,pack(one,two));
  assert.equal(frozen.entry_quote.ask,.26);
- const later=[5,10,15].map(m=>({...entry.quote,bid:.21,observed_at:at(14000+m*60000),received_at:at(14500+m*60000)}));
+ const exits=[5,10,15].map(m=>observation(102,14500+m*60000));
+ for(const o of exits)o.quote.bid_price=.21;
+ const later={...pack(...exits),retrieved_at:at(920000)};
  const result=matchCheckpoints(frozen,later,start+930000);
  assert.deepEqual(Object.keys(result.markouts),['5','10','15']);
  assert.equal(result.markouts['10'].bid,.21);
@@ -546,7 +548,7 @@ test('raw private quote-only file retains the exact first eligible bid without b
  const p=await poolPanel();
  await p.upload('pool-file',pack(observation(101),observation(102)));
  p.get('pool-export').onclick();
- const frozen=freezeSuggestion(p.downloads[1],start+16000);
+ const frozen=freezeSuggestion(p.downloads[1],start+16000,pack(observation(101),observation(102)));
  const earlier=observation(101,314499),exact=observation(101,315000),other=observation(102,315600);
  const later=observation(101,315800);later.quote.bid_price=.25;
  const missing=observation(101,615000);missing.quote.bid_size=0;
@@ -554,10 +556,38 @@ test('raw private quote-only file retains the exact first eligible bid without b
  const quotes={...pack(earlier,other,later,exact,missing,unrelated),retrieved_at:at(920000)};
  const history=poolHistory(frozen,quotes);
  assert.equal(JSON.stringify(history).includes(exact.instrument.id),false);
- const m=matchCheckpoints(frozen,history,start+1000000);
+ const m=matchCheckpoints(frozen,quotes,start+1000000);
  assert.deepEqual(Object.keys(m.markouts),['5']);
  assert.equal(m.markouts['5'].bid,.24);
  assert.throws(()=>poolHistory(frozen,{...quotes,accounts:[{}]}));
  later.instrument.id=later.quote.instrument_id=other.instrument.id;
  assert.throws(()=>poolHistory(frozen,quotes),/Conflicting/);
+});
+
+test('a consistent but different broker ID at every exit cannot replace the entry',async()=>{
+ const p=await poolPanel(),original=pack(observation(101),observation(102));
+ await p.upload('pool-file',original);
+ p.get('pool-export').onclick();
+ const frozen=freezeSuggestion(p.downloads[1],start+16000,original);
+ const exits=[5,10,15].map(n=>observation(101,15000+n*60000));
+ const otherId='bbbbbbbb-2222-4222-8222-222222222222';
+ for(const exit of exits)exit.instrument.id=exit.quote.instrument_id=otherId;
+ const packLater={...pack(...exits),retrieved_at:at(920000)};
+ assert.throws(()=>poolHistory(frozen,packLater),/Conflicting/);
+ assert.throws(()=>matchCheckpoints(frozen,packLater,start+1000000),/Conflicting/);
+ assert.throws(()=>matchCheckpoints(frozen,[],start+1000000));
+ assert.ok(!JSON.stringify(frozen).includes(original.observations[0].instrument.id));
+});
+test('the original observed winner, scan, clocks and book are required before freezing a pool',async()=>{
+ const p=await poolPanel(),original=pack(observation(101),observation(102));
+ await p.upload('pool-file',original);
+ p.get('pool-export').onclick();
+ const handoff=p.downloads[1];
+ for(const change of [x=>x.quote.ask_price=.27,x=>x.received_at=at(12001),
+    x=>x.scan_id='test-other',x=>x.quote.bid_size=1,x=>x.instrument.sellout_datetime=at(50000)]){
+  const raw=structuredClone(original);change(raw.observations[0]);
+  assert.throws(()=>freezeSuggestion(handoff,start+16000,raw));
+ }
+ assert.throws(()=>freezeSuggestion(handoff,start+16000));
+ assert.throws(()=>freezeSuggestion(handoff,start+16000,pack(observation(101))));
 });
