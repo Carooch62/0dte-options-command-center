@@ -591,3 +591,94 @@ test('the original observed winner, scan, clocks and book are required before fr
  assert.throws(()=>freezeSuggestion(handoff,start+16000));
  assert.throws(()=>freezeSuggestion(handoff,start+16000,pack(observation(101))));
 });
+
+import {buildPrivatePack,resolveRequest} from '../scripts/robinhood-pool-import.mjs';
+
+async function brokerFixture(sample=false){
+ const p=await poolPanel();
+ const batchWithClock={...batch,scan_revision:revision,session_open_at:packet.health.session_open_at,
+  session_close_at:packet.health.session_close_at};
+ const selection={batch:batchWithClock,stock:eligible,discovery:full,symbol:'FIX',mode:'week',
+  range:{ask_min:.10,ask_max:.30},build:'c'.repeat(40)};
+ if(sample){p.advance(14500);p.request();}
+ const request=p.downloads.at(-1);
+ const chain={symbol:'FIX',id:'11111111-1111-4111-8111-111111111111',expiration_dates:[expiry],
+  can_open_position:true,trade_value_multiplier:'100.0000',cash_component:null,settle_on_open:false,
+  underlying_instruments:[{symbol:'FIX'}]};
+ const obs=request.candidates[0].options.map(x=>observation(x.strike,16000));
+ const pages=obs.map(o=>({next:'',instruments:[{...o.instrument,underlying_type:'equity',chain_id:chain.id}]}));
+ const input={selection,request,chainData:{chains:[chain]},pages,downloadedAt:sample?at(14500):undefined};
+ const receipt={started_at:at(15000),received_at:at(16000),data:{results:obs.map(({quote})=>({
+  quote:{...quote,extra:'not exported'},close:{price:'999'}})).reverse()}};
+ return {input,receipt,p};
+}
+test('offline connector import matches by ID, strips closes and preserves the displayed winner',async()=>{
+ const {p,input,receipt}=await brokerFixture();
+ input.pages.reverse();
+ assert.throws(()=>resolveRequest(input,start+15000),/exceeds scope/);
+ const data=buildPrivatePack(input,receipt,start+17000,2);
+ assert.equal(data.observations.length,2);
+ assert.equal(data.observations[0].quote.instrument_id,observation(101).instrument.id);
+ assert.doesNotMatch(JSON.stringify(data),/not exported|999|chain_id/);
+ p.advance(18000);
+ await p.upload('pool-file',data);
+ assert.match(p.get('pool-result').textContent,/rank 1.*FIX.*101 call/);
+ p.get('pool-export').onclick();
+ assert.equal(freezeSuggestion(p.downloads.at(-1),start+19000,data).entry_quote.ask,.26);
+});
+test('exact section 3 download is sample-only with its own clock',async()=>{
+ const {p,input,receipt}=await brokerFixture(true);
+ const data=buildPrivatePack(input,receipt,start+17000);
+ assert.equal(data.observations.length,1);
+ p.advance(18000);await p.upload('manual-fallback-file',data);
+ assert.match(p.message(),/sample/);
+ assert.equal(p.get('pool-export').disabled,true);
+ assert.throws(()=>buildPrivatePack({...input,downloadedAt:undefined},receipt,start+17000));
+ assert.throws(()=>buildPrivatePack({...input,downloadedAt:at(15001)},receipt,start+17000));
+});
+test('preflight rejects altered requests, lost qualification and incomplete or adjusted listings',async()=>{
+ const {input}=await brokerFixture();
+ for(const mutate of [x=>x.request.candidates[0].options.pop(),x=>x.request.scan_revision='sha256:'+'0'.repeat(64),
+  x=>x.request.purpose='technical_transfer_only',x=>x.selection.stock.candidates[0].setup_qualified=false,
+  x=>x.selection.batch.environment='production',x=>x.selection.discovery.complete=false,
+  x=>x.pages[0].next='more',x=>x.pages.pop(),x=>x.pages[0].instruments.push(x.pages[0].instruments[0]),
+  x=>x.chainData.chains.push(x.chainData.chains[0]),x=>x.chainData.chains[0].cash_component='1',
+  x=>x.chainData.chains[0].underlying_instruments[0].symbol='OTHER',
+  x=>x.pages[1].instruments[0].id=x.pages[0].instruments[0].id]){
+  const copy=structuredClone(input);mutate(copy);assert.throws(()=>resolveRequest(copy,start+15000,2));
+ }
+ for(const change of [{strike_price:'102.5'},{expiration_date:'2026-12-24'},{chain_symbol:'OTHER'},{type:'put'},
+  {state:'expired'},{tradability:'untradable'},{chain_id:'other'},{trade_value_multiplier:10},{sellout_datetime:at(15000)}]){
+  const copy=structuredClone(input);Object.assign(copy.pages[0].instruments[0],change);
+  assert.throws(()=>resolveRequest(copy,start+15000,2));
+ }
+ assert.throws(()=>resolveRequest(input,start+480001,2));
+});
+test('no partial batch, bad book, reversed clocks, stale quote or substituted ID reaches import',async()=>{
+ const {input,receipt}=await brokerFixture();
+ for(const mutate of [x=>x.data.results.pop(),x=>x.data.results.push(x.data.results[0]),
+  x=>x.data.results[1]=x.data.results[0],x=>x.started_at=at(9000),x=>x.started_at=at(17000),
+  x=>x.received_at=at(18000)]){
+  const copy=structuredClone(receipt);mutate(copy);
+  assert.throws(()=>buildPrivatePack(input,copy,start+17000,2));
+ }
+ for(const change of [{updated_at:at(4999)},{updated_at:at(16001)},{instrument_id:'wrong'},
+  {ask_price:0},{bid_price:.28},{bid_size:0},{ask_size:1.5},{volume:null},{theta:null},{delta:-.4}]){
+  const copy=structuredClone(receipt);Object.assign(copy.data.results[0].quote,change);
+  assert.throws(()=>buildPrivatePack(input,copy,start+17000,2));
+ }
+ assert.doesNotThrow(()=>buildPrivatePack(input,receipt,start+75500,2));
+ assert.throws(()=>buildPrivatePack(input,receipt,start+75501,2));
+});
+
+import {readSelection} from '../scripts/robinhood-pool-import.mjs';
+test('original packet and stock work without editing the downloaded request',async()=>{
+ const {input,receipt}=await brokerFixture(true);
+ const raw={...input,...input.selection,packet};
+ const prepared=await readSelection(raw,start+15500);
+ assert.equal(buildPrivatePack(prepared,receipt,start+17000).observations.length,1);
+ const changed=structuredClone(raw);
+ changed.packet.revision='sha256:'+'1'.repeat(64);
+ const other=await readSelection(changed,start+15500);
+ assert.throws(()=>resolveRequest(other,start+15500));
+});
