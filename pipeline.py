@@ -120,6 +120,14 @@ def run():
                              'generated_at':snapshot['generated_at'],'coverage':snapshot['coverage']})
             for name in FILES:shutil.copy2(stage/'data'/name,dest/name)
             receipt_path.write_text(json.dumps(receipts[-100:],separators=(',',':')))
+        # Research bookkeeping must never delay publication with network I/O or
+        # turn a valid scan into a failed one. Runs only in the isolated job.
+        if os.getenv('ISOLATED_TEST') == 'true' and health.get('request_id') == snapshot.get('scan_id'):
+            try:
+                from shadow_qualification import record
+                record(dest, snapshot)
+            except Exception as exc:
+                print('Shadow comparison unavailable:', type(exc).__name__, file=sys.stderr)
         health['stage']='VALIDATED'
         return 0
     except Exception as exc:
