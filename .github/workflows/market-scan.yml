@@ -59,6 +59,8 @@ jobs:
           node --test tests/*.test.mjs
       - name: Scan, enrich, and validate
         id: scan
+        env:
+          SCANNER_BOUNDED_OPTION_CHAINS: 'true'
         run: python pipeline.py
       - name: Generate fast initial dashboard view
         if: success()

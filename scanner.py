@@ -26,7 +26,7 @@ ET = ZoneInfo("America/New_York")
 TICKERS = """
 HPE CALM NOC AAPL AMD AMZN AVGO BA BABA BAC COIN COST CRM CVNA CVX DIS DKNG GOOGL HOOD INTC IREN JPM
 LLY MARA META MSFT MU NFLX NKE NVDA ORCL PANW PLTR QCOM RBLX RKLB SMCI SMR SOFI TSLA TSM
-UAL UBER UNH WMT XOM XPEV AAL ABNB ADI ADP ADBE AEP AES AMAT ANET ANF APD ARM ASML AXON
+UAL UBER UNH WMT XOM XPEV AAL ABNB ADI ADP ADBE AEP AMAT ANET ANF APD ARM ASML AXON
 CARR CAT CCL CELH CFLT CMCSA COP CRWD DASH DDOG DE DECK DELL DOCU EA ENPH F FDX
 FTNT GE GEV GILD GIS GM GME GS HIMS IBM INOD ISRG JD JNJ KKR KO LULU LVS LYFT MCD
 MDLZ MELI MNST MRVL NET NIO NOW OXY PDD PEP PFE PG PINS PLUG PYPL RDDT RIVN ROKU
@@ -463,8 +463,16 @@ def enrich_options(x, result):
              options_quality='FULL_GREEKS' if any(o.get('greeks_verified') for o in zero) else 'CHAIN_ONLY' if zero else 'NONE')
 
 CORE_TICKERS=('SPY','QQQ','IWM','SMH','GLD','XLF')
-# Nasdaq request routing is separate from core-universe membership and priority.
-NASDAQ_ETF_TICKERS=frozenset((*CORE_TICKERS,'XLK','XLU'))
+# Request routing is independent of the priority order in CORE_TICKERS.
+NASDAQ_ETF_TICKERS = frozenset((*CORE_TICKERS, 'XLK', 'XLU', 'XLY'))
+# Stale screeners can still return AES following its delisting.
+INACTIVE_SCAN_TICKERS = frozenset({'AES'})
+
+
+def scan_universe(discovered):
+    symbols = dict.fromkeys([*TICKERS, *CORE_TICKERS, *discovered])
+    return [ticker for ticker in symbols if ticker not in INACTIVE_SCAN_TICKERS]
+
 
 def discover_tickers():
     def one(screen):
@@ -497,6 +505,11 @@ def coverage(data):
                       'chains_attempted':len(attempted),'chain_status_counts':counts,
                       'chains_with_contracts':sum(bool(x.get('zero_dte')) for x in attempted),
                       'chains_not_attempted':len(rows)-len(attempted)}
+    deadline=data.get('option_expansion',{}).get('chain_deadline')
+    if deadline:
+        data['coverage'].update(option_chain_deadline_expired=deadline['expired'],
+                                chains_interrupted=deadline['interrupted'],
+                                chains_deadline_not_started=deadline['not_started'])
     return data
 
 def scan_options(rows):
@@ -508,7 +521,7 @@ def scan_options(rows):
 def main():
     ERRORS.clear(); info=session_info(); scan_mode=os.getenv('SCAN_MODE','scheduled')
     discovered,discovery=discover_tickers()
-    universe=list(dict.fromkeys(TICKERS+list(CORE_TICKERS)+discovered))
+    universe=scan_universe(discovered)
     rows=[]
     with ThreadPoolExecutor(max_workers=10) as pool:
         for x in pool.map(scan_one,universe):
