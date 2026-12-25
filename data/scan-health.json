@@ -1,1 +1,1 @@
-{"updated_at":"2026-12-25T19:52:23.913194+00:00","run_id":"51839262148","request_id":"scheduled-5994094","status":"CLOSED","stage":"MARKET_CALENDAR","stage_timings_ms":{"archive_existing":347},"pipeline_ms":465}
+{"updated_at":"2026-12-25T19:57:25.816871+00:00","run_id":"51839839583","request_id":"scheduled-5994095","status":"CLOSED","stage":"MARKET_CALENDAR","stage_timings_ms":{"archive_existing":347},"pipeline_ms":469}
