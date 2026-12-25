@@ -826,3 +826,17 @@ collector and publication clocks separately; no imputation, automatic retry,
 option acceptance, scoring, alerts or production changes. Any alternative
 source comparison stays private and research-only until independently validated
 and authorized for use.
+
+#### December 25 overnight retry (December 24 session)
+
+Production retry `2026-12-24-1997978.json` at immutable commit
+`f781a7e5979a74c5c1460bcc0ba442604f8e57ec` (blob
+`de0471af9df18d55c348228f5ab4d2c2e30699fb`) collected at 06:39:16 UTC;
+111/200 final bars, INCOMPLETE, no recovered final bars. All 200 ticker
+prices, bar ends and capture statuses match the evening version.
+The isolated retry at 06:34:38 UTC (blob
+`574f7a53b8c23a10d5c4c4f999029281af061717`) remains 97/183 and INCOMPLETE;
+no new final bar, one revised non-final SNAP price at the same 17:50 UTC bar.
+The earlier 173 shared-row comparison applies to the evening versions only.
+Preserve both attempts by immutable version; no blind retry, data replacement,
+synthetic close or attribution of provider/queue fault. No trade inference.
