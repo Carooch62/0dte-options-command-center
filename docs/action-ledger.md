@@ -805,3 +805,24 @@ by their separate prospective/live evidence. No production scores, eligibility,
 alerts, trades, or unrelated automations changed. The official NYSE calendar
 has regular November 24–25 sessions, Thanksgiving closure November 26 and a
 November 27 close at 13:00 ET for equities (13:15 for eligible options).
+
+
+### December 24 half-day closing evidence follow-up (review)
+
+The stock session ended at 18:00 UTC (13:00 ET). Production receipt
+`scheduled-5993783` and isolated receipt `test-51617362777` are separate
+source scans. The dated production file (blob `1f7a9628e2cdade2cf04fadd23c5bef55bbefb60`)
+was collected at 22:03:29 UTC and has 111/200 exact final bars; isolated file
+(blob `056563f65947a213d4a5407885ee7e80932c8916`) was collected at 22:00:27 UTC
+and has 97/183. Both are `LATE_RECOVERY` / `INCOMPLETE`. The 18:20 UTC
+evaluation timestamp is not actual collection time. All 173 shared ticker rows
+agree on recorded bar end and price. All missing rows are Yahoo-labeled: 88
+production and 85 isolated rows end at 17:50 UTC; CWEN on both ends at 17:45 UTC.
+SPY and IWM end at 17:50; AAPL and QQQ reach 18:00. The cutoff resembles the
+November 27 half-day pattern, but the archives alone do not establish provider
+fault, the initial workflow queue delay, or what was served at collection.
+Preserve the original files and provenance. Investigate actual event, job,
+collector and publication clocks separately; no imputation, automatic retry,
+option acceptance, scoring, alerts or production changes. Any alternative
+source comparison stays private and research-only until independently validated
+and authorized for use.
