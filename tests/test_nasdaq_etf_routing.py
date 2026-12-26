@@ -61,15 +61,17 @@ class NasdaqEtfRoutingTests(unittest.TestCase):
 
 class ScanUniverseTests(unittest.TestCase):
     def test_delisted_symbol_cannot_return_through_discovery(self):
-        self.assertNotIn("AES", scanner.TICKERS)
-        discovered = ["AES", "AAPL", "TESTA", "AES", "TESTB", "TESTA"]
+        for ticker in ("AES", "CFLT"):
+            self.assertNotIn(ticker, scanner.TICKERS)
+            self.assertIn(ticker, scanner.INACTIVE_SCAN_TICKERS)
+        discovered = ["AES", "CFLT", "AAPL", "TESTA", "AES", "CFLT", "TESTB", "TESTA"]
         expected = list(dict.fromkeys([*scanner.TICKERS, *scanner.CORE_TICKERS, "TESTA", "TESTB"]))
         self.assertEqual(scanner.scan_universe(discovered), expected)
 
     def test_filter_preserves_order_and_deduplicates_all_sources(self):
         with (
-            patch.object(scanner, "TICKERS", ["TESTA", "AES", "TESTB", "TESTA"]),
-            patch.object(scanner, "CORE_TICKERS", ("TESTB", "TESTC")),
+            patch.object(scanner, "TICKERS", ["TESTA", "AES", "CFLT", "TESTB", "TESTA"]),
+            patch.object(scanner, "CORE_TICKERS", ("TESTB", "CFLT", "TESTC")),
         ):
-            self.assertEqual(scanner.scan_universe(["TESTD", "AES", "TESTC"]),
+            self.assertEqual(scanner.scan_universe(["TESTD", "AES", "CFLT", "TESTC"]),
                              ["TESTA", "TESTB", "TESTC", "TESTD"])
