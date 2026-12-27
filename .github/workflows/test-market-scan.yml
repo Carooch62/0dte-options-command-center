@@ -6,6 +6,9 @@ on:
     paths: ['.github/workflows/test-market-scan.yml']
   workflow_dispatch:
   schedule:
+    # Seed the prior snapshot after the 10:05 bar. Never replay a late baseline.
+    - cron: '6 10 * * 1-5'
+      timezone: America/New_York
     # Target a completed 10:10 bar for the 10:15 ET isolated QA check.
     - cron: '11 10 * * 1-5'
       timezone: America/New_York
@@ -22,15 +25,25 @@ jobs:
     steps:
       - id: time
         env:
+          SLOT: ${{ github.event.schedule }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           local_clock="$(TZ=America/New_York date '+%u %H%M %FT%T%z')"
           read -r weekday hhmm started <<< "$local_clock"
           run_scan=true
-          if [[ "$EVENT_NAME" == schedule && ( "$weekday" -gt 5 || "$hhmm" < 1011 || "$hhmm" > 1025 ) ]]; then
+          window=manual
+          if [[ "$EVENT_NAME" == schedule ]]; then
             run_scan=false
+            window=unknown
+            case "$SLOT" in
+              '6 10 * * 1-5') window=1006-1009_ET ;;
+              '11 10 * * 1-5') window=1011-1025_ET ;;
+            esac
+            if [[ "$weekday" -le 5 && "$window" != unknown && 10#$hhmm -ge 10#${window:0:4} && 10#$hhmm -le 10#${window:5:4} ]]; then
+              run_scan=true
+            fi
           fi
-          echo "event=$EVENT_NAME gate_started=$started scheduled_window=1011-1025_ET run_scan=$run_scan" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "event=$EVENT_NAME gate_started=$started scheduled_window=$window run_scan=$run_scan" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "run_scan=$run_scan" >> "$GITHUB_OUTPUT"
   scan:
     needs: gate
@@ -67,16 +80,29 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_*.py' -q
           node --test tests/*.test.mjs
+      - name: Recheck baseline after setup
+        id: baseline
+        if: github.event_name == 'schedule' && github.event.schedule == '6 10 * * 1-5'
+        run: |
+          clock="$(TZ=America/New_York date '+%u%H%M')"
+          if [[ "$clock" =~ ^[1-5]100[6-9]$ ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Late baseline skipped at $clock" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Run test branch scanner
+        id: pipeline
+        if: github.event_name != 'schedule' || github.event.schedule != '6 10 * * 1-5' || steps.baseline.outputs.ready == 'true'
         run: python pipeline.py
       - name: Prepare test dashboard data
+        if: steps.pipeline.outcome == 'success'
         run: |
           node scripts/write-dashboard-delivery.mjs
           node scripts/write-candidate-batch.mjs
           node scripts/write-recovery-batches.mjs
           python ml_readiness.py > data/ml-readiness.json
       - name: Publish only to test branch
-        if: always() && !cancelled()
+        if: always() && !cancelled() && (github.event_name != 'schedule' || github.event.schedule != '6 10 * * 1-5' || steps.pipeline.outcome == 'success')
         run: |
           git config user.name '0DTE Test Scanner'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
