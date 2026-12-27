@@ -68,6 +68,8 @@ export async function captureEntry(snapshot,ticker,read,clock=Date.now){
  const {option,instrument:i}=best;
  const requested=current(),cutoff=millis(i.sellout_datetime);
  check(requested<cutoff,'Contract expired');
+ if(requested+15*60000>=Math.min(cutoff,millis(scan.session_close_at)))
+  return {...neutral,status:'INSUFFICIENT_TIME'};
  const batch=await read('get_option_quotes',{instrument_ids:[i.id]});
  const received=current(),q=batch?.results?.[0]?.quote,updated=millis(q?.updated_at);
  check(batch?.results?.length===1&&q?.instrument_id===i.id,'Quote mismatch');

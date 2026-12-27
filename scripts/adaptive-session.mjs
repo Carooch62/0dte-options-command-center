@@ -18,6 +18,8 @@ export function validationSession({start,entryStop,stop,read,clock=Date.now}){
  async function examine(snapshot){
   if(busy||spent)throw Error('Study busy or entry consumed');
   const now=allowed(entryStop),scan=structuredClone(snapshot),results=[];
+  const generated=Date.parse(scan.generated_at);
+  if(!(generated>=start&&generated<=now))return [{status:'OUTSIDE_SCAN_WINDOW'}];
   if(Date.parse(scan.session_close_at)<=now+15*60000)return [{status:'INSUFFICIENT_TIME'}];
   if(observed.has(scan.scan_id))return [];
   observed.add(scan.scan_id);

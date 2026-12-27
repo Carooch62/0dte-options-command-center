@@ -138,7 +138,7 @@ test('mutations cannot redirect a pending read and overlapping calls are blocked
 
 import {validationSession} from '../scripts/adaptive-session.mjs';
 function session(f){
- const clock=()=>Date.parse(f.time(f.state.now)),start=clock();
+ const clock=()=>Date.parse(f.time(f.state.now)),start=Date.parse(f.time(10));
  return validationSession({start,entryStop:start+1800000,stop:start+2700000,read:f.read,clock});
 }
 test('one session binds all four reads and refuses retries',async()=>{
@@ -174,4 +174,24 @@ test('a late close, expired session or failed quote cannot cause another request
  assert.equal(f.calls.length,3);
  const x=fixture(),session2=session(x);x.state.now+=1800;
  await assert.rejects(session2.examine(x.scan));assert.equal(x.calls.length,0);
+});
+
+test('ignore pre-window scans without consuming a trigger or reading metadata',async()=>{
+ const f=fixture(),s=session(f);
+ f.scan.generated_at=f.time(9);
+ assert.deepEqual(await s.examine(f.scan),[{status:'OUTSIDE_SCAN_WINDOW'}]);
+ assert.equal(f.calls.length,0);
+ f.scan.generated_at=f.time(10);
+ assert.equal((await s.examine(f.scan))[0].record.status,'OBSERVED_ONLY');
+});
+
+test('preserve the one quote attempt if sellout prevents a full observation',async()=>{
+ const f=fixture(),s=session(f);
+ f.page.instruments[1].sellout_datetime=f.time(921);
+ assert.equal((await s.examine(f.scan))[0].record.status,'INSUFFICIENT_TIME');
+ assert.equal(f.calls.length,2);
+ f.scan.scan_id='test-later';f.row.bar_end=f.time(1);
+ f.page.instruments[1].sellout_datetime=f.time(2000);
+ assert.equal((await s.examine(f.scan))[0].record.status,'OBSERVED_ONLY');
+ assert.equal(f.calls.filter(([tool])=>tool==='get_option_quotes').length,1);
 });
