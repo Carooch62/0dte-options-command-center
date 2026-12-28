@@ -1,1 +1,1 @@
-{"updated_at":"2026-12-25T20:57:19.815291+00:00","run_id":"51846893243","request_id":"scheduled-5994107","status":"CLOSED","stage":"MARKET_CALENDAR","stage_timings_ms":{"archive_existing":287},"pipeline_ms":374}
+{"updated_at":"2026-12-28T14:32:42.166111+00:00","run_id":"52315970167","request_id":"scheduled-5994894","status":"WAITING_FOR_BAR","stage":"MARKET_CALENDAR","retry_after":"2026-12-28T14:35:00+00:00","message":"Waiting for the first completed five-minute regular-session bar; last snapshot retained.","stage_timings_ms":{"archive_existing":273},"pipeline_ms":370}
