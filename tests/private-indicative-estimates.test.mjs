@@ -27,3 +27,14 @@ test('discovery authorization errors are classified without passing raw provider
  const response=await handleIndicativeEstimates(request,{ALPACA_INDICATIVE_ENABLED:'true',ALPACA_KEY_ID:'fake',ALPACA_SECRET_KEY:'fake'},{fetcher,now:()=>now,checkAccess:async()=>true});
  assert.equal(response.status,409);assert.deepEqual(await response.json(),{status:'DISCOVERY_INCOMPLETE',reason:'AUTHORIZATION_REQUIRED'});assert.equal(calls,2);
 });
+
+test('top-level sign-in page is owner-gated and never calls providers',async()=>{
+ const request=new Request('https://0dte-options-command-center.h69htk56cq.workers.dev/private/plaid/indicative-estimates');
+ let calls=0;const fetcher=async()=>{calls++;throw Error('Unexpected network');};
+ const env={ALPACA_INDICATIVE_ENABLED:'true'};
+ const unauthorized=await handleIndicativeEstimates(request,env,{fetcher,checkAccess:async()=>false});
+ assert.equal(unauthorized.status,401);assert.match(await unauthorized.text(),/Private sign-in required/);
+ const authorized=await handleIndicativeEstimates(request,env,{fetcher,checkAccess:async()=>true});
+ assert.equal(authorized.status,200);assert.match(await authorized.text(),/Private estimate access confirmed/);
+ assert.equal(authorized.headers.get('Cache-Control'),'private, no-store');assert.equal(calls,0);
+});
