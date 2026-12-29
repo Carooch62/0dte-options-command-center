@@ -50,20 +50,29 @@ async function readJson(fetcher,url,opts,max){
  try{for(;;){const x=await reader.read();if(x.done)break;size+=x.value.byteLength;if(size>max)throw Error('Oversized response');text+=dec.decode(x.value,{stream:true});}return JSON.parse(text+dec.decode());}
  finally{try{await reader.cancel();}catch{}}
 }
+// Optional exact owner alias applies ONLY to this indicative research route.
+// Default remains the existing owner check. The same signature, issuer, audience,
+// expiry and exact-email validation must succeed; never accept a domain wildcard.
+export async function verifyEstimateOwner(request,env,now,checkAccess=verifyAccess){
+ if(await checkAccess(request,env,now)===true)return true;
+ const alias=env.ALPACA_INDICATIVE_OWNER_EMAIL;
+ if(typeof alias!=='string'||alias.length>254||!/^[A-Za-z0-9.!#$%&'+=?^_\x60{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(alias)||alias.toLowerCase()===String(env.CF_ACCESS_EMAIL||'').toLowerCase())return false;
+ return await checkAccess(request,{...env,CF_ACCESS_EMAIL:alias},now)===true;
+}
 export async function handleIndicativeEstimates(request,env,{fetcher=fetch,now=Date.now,checkAccess=verifyAccess}={}){
  const url=new URL(request.url);
  if(url.origin!==origin||url.pathname!==route||env.APP_ENV==='preview'||env.ALPACA_INDICATIVE_ENABLED!=='true')return respond({status:'DISABLED'},404);
  // A deliberate top-level GET lets Cloudflare Access complete its sign-in
  // flow without a cross-origin fetch redirect or any provider data request.
  if(request.method==='GET'){
-  if(await checkAccess(request,env,now())===true)return accessPage(true);
+  if(await verifyEstimateOwner(request,env,now(),checkAccess)===true)return accessPage(true);
   const login=estimateLoginURL(env);
   // Do not loop if Access returns without a valid owner assertion.
   if(!login||url.searchParams.get('access_return')==='1')return accessPage(false);
   return new Response(null,{status:302,headers:{Location:login,'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'}});
  }
  if(request.method!=='POST'||request.headers.get('Origin')!==origin||request.headers.get('X-Requested-With')!=='PrivateIndicativeResearch')return respond({status:'INVALID_REQUEST'},403);
- if(await checkAccess(request,env,now())!==true)return respond({status:'PRIVATE_SIGN_IN_REQUIRED'},401);
+ if(await verifyEstimateOwner(request,env,now(),checkAccess)!==true)return respond({status:'PRIVATE_SIGN_IN_REQUIRED'},401);
  if(!env.ALPACA_KEY_ID||!env.ALPACA_SECRET_KEY)return respond({status:'CONFIGURATION_REQUIRED'},503);
  let req;try{const raw=await request.text();if(raw.length>500)throw Error();req=JSON.parse(raw);
  const {ticker,mode,scan_id,generated_at,ask_min,ask_max}=req;

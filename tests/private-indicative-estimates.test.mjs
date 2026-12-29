@@ -57,3 +57,23 @@ test('missing owner session starts Cloudflare sign-in using fixed configured des
  const denied=await handleIndicativeEstimates(new Request(origin+route),badEnv,deps);assert.equal(denied.status,401);assert.equal(denied.headers.get('Location'),null);
  assert.equal(calls,0);
 });
+
+test('optional exact alternate owner applies to estimate access only and stays disabled by default',async()=>{
+ const origin='https://0dte-options-command-center.h69htk56cq.workers.dev',route='/private/plaid/indicative-estimates';
+ const owner='owner@example.com',alias='example@privaterelay.appleid.com';
+ const base={ALPACA_INDICATIVE_ENABLED:'true',CF_ACCESS_EMAIL:owner};
+ const checkAccess=async(req,env)=>req.headers.get('X-Test-Identity')===env.CF_ACCESS_EMAIL;
+ let calls=0;const fetcher=async()=>{calls++;throw Error('Provider call not allowed');};
+ const get=identity=>new Request(origin+route,{headers:{'X-Test-Identity':identity}});
+ const deps={fetcher,checkAccess};
+ assert.equal((await handleIndicativeEstimates(get(alias),base,deps)).status,401);
+ const configured={...base,ALPACA_INDICATIVE_OWNER_EMAIL:alias};
+ assert.equal((await handleIndicativeEstimates(get(alias),configured,deps)).status,200);
+ assert.equal((await handleIndicativeEstimates(get(owner),configured,deps)).status,200);
+ assert.equal((await handleIndicativeEstimates(get('other@privaterelay.appleid.com'),configured,deps)).status,401);
+ assert.equal((await handleIndicativeEstimates(get(alias),{...base,ALPACA_INDICATIVE_OWNER_EMAIL:'*@privaterelay.appleid.com'},deps)).status,401);
+ const post=identity=>new Request(origin+route,{method:'POST',headers:{'Origin':origin,'X-Requested-With':'PrivateIndicativeResearch','X-Test-Identity':identity},body:'{}'});
+ assert.equal((await handleIndicativeEstimates(post(alias),configured,deps)).status,503); // No credentials; auth succeeded.
+ assert.equal((await handleIndicativeEstimates(post('other@privaterelay.appleid.com'),configured,deps)).status,401);
+ assert.equal(calls,0);
+});
