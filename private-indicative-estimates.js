@@ -1,7 +1,7 @@
 // Temporary owner-only estimate lane. Not an actual executable or verified quote,
 // no trading, alerts, archives, persisted values, or strategy/eligibility changes.
 // Enable only with explicit consent to indicative estimates and authorized credentials.
-import {accessCheck} from './plaid-sync.js';
+import {verifyAccess} from './plaid-sync.js';
 import {collectAlpacaIdentities} from './emergency-alpaca-identities.js';
 import {dataStatus} from './dashboard-logic.js';
 const route='/private/plaid/indicative-estimates';
@@ -36,11 +36,11 @@ async function readJson(fetcher,url,opts,max){
  try{for(;;){const x=await reader.read();if(x.done)break;size+=x.value.byteLength;if(size>max)throw Error('Oversized response');text+=dec.decode(x.value,{stream:true});}return JSON.parse(text+dec.decode());}
  finally{try{await reader.cancel();}catch{}}
 }
-export async function handleIndicativeEstimates(request,env,{fetcher=fetch,now=Date.now,checkAccess=accessCheck}={}){
+export async function handleIndicativeEstimates(request,env,{fetcher=fetch,now=Date.now,checkAccess=verifyAccess}={}){
  const url=new URL(request.url);
  if(url.origin!==origin||url.pathname!==route||env.APP_ENV==='preview'||env.ALPACA_INDICATIVE_ENABLED!=='true')return respond({status:'DISABLED'},404);
  if(request.method!=='POST'||request.headers.get('Origin')!==origin||request.headers.get('X-Requested-With')!=='PrivateIndicativeResearch')return respond({status:'INVALID_REQUEST'},403);
- if(await checkAccess(request,env,now())!=='ASSERTION_VERIFIED')return respond({status:'PRIVATE_SIGN_IN_REQUIRED'},401);
+ if(await checkAccess(request,env,now())!==true)return respond({status:'PRIVATE_SIGN_IN_REQUIRED'},401);
  if(!env.ALPACA_KEY_ID||!env.ALPACA_SECRET_KEY)return respond({status:'CONFIGURATION_REQUIRED'},503);
  let req;try{const raw=await request.text();if(raw.length>500)throw Error();req=JSON.parse(raw);
  const {ticker,mode,scan_id,generated_at,ask_min,ask_max}=req;
