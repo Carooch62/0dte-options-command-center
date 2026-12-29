@@ -44,9 +44,10 @@ def collect(data_dir='data', now=None, scan=None, market_date=None):
     prior=json.loads(path.read_text()) if path.exists() else None
     bucket=int(now.timestamp()//900)
     attempt_path=path.with_name(f'{day}-{bucket}.json')
-    if prior and prior.get('status')=='FINAL_BARS_CAPTURED':
-        return {'status':'ALREADY_CAPTURED','market_date':day,'final_bars':prior['final_bars']}
-    if prior and (prior.get('attempt_bucket')==bucket or attempt_path.exists()):
+    if prior and (prior.get('status')=='FINAL_BARS_CAPTURED' or prior.get('attempt_bucket')==bucket):
+        return {'status':'ALREADY_CAPTURED','market_date':day,'final_bars':prior['final_bars'],
+                'prior_status':prior['status']}
+    if prior and attempt_path.exists():
         return {'status':'ALREADY_ATTEMPTED','market_date':day,'final_bars':prior['final_bars']}
     source=json.loads((data/'market-dashboard.json').read_text()) if (data/'market-dashboard.json').exists() else {}
     # A later manual after-hours run may have replaced the displayed dashboard.
@@ -143,5 +144,6 @@ def main():
             handle.write('## Closing evidence outcome\n\n```json\n'+json.dumps(result,indent=2)+'\n```\n\nWorkflow success alone does not mean final bars were captured.\n')
     # Incomplete collection is actionable; scheduled out-of-window skips are normal.
     if result['status'] in ('INCOMPLETE','NO_SAME_SESSION_SOURCE','RETRY_REJECTED','ALREADY_ATTEMPTED') or (args.market_date and result['status']=='OUTSIDE_CLOSING_CAPTURE_WINDOW'):raise SystemExit(1)
+    if result['status']=='ALREADY_CAPTURED' and result['prior_status']!='FINAL_BARS_CAPTURED':raise SystemExit(1)
 
 if __name__=='__main__':main()
