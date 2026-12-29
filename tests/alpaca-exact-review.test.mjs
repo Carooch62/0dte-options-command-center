@@ -728,3 +728,25 @@ test('direct bridge gives the same isolated rank as approved observations-only i
  assert.deepEqual(direct.payload.display.contract,manual.payload.display.contract);
  assert.match(direct.label,/rank 1.*FIX.*102 call/);
 });
+
+import {collectDirectPool} from '../direct-pool-transport.js';
+test('guarded no-file transport reaches the real renderer once, or stays inactive',async()=>{
+ const b={...batch,scan_revision:revision,session_open_at:packet.health.session_open_at,session_close_at:packet.health.session_close_at};
+ const pin=pinPool({batch:b,stock:eligible,discovery:full,symbol:'FIX',mode:'week',range:{ask_min:.10,ask_max:.30},build:'c'.repeat(40)},start+10000);
+ const rows=[observation(101),observation(102)];rows[0].quote.delta=.33;
+ let now=start+10000,calls=[];
+ const env={enabled:false,current:p=>p===pin,now:()=>now,request:async(path,body)=>{
+  calls.push(path);
+  if(path.endsWith('/resolve')){
+   now=start+11000;
+   return {ok:true,source:'Robinhood MCP metadata',resolved_at:at(11000),results:rows.map((o,i)=>({contract:body.contracts[i],status:'EXACT_METADATA_MATCH',instrument:o.instrument}))};
+  }
+  assert.deepEqual(body.instrument_ids,rows.map(o=>o.instrument.id));
+  now=start+14000;
+  return {ok:true,source:'Robinhood MCP',received_at:at(12000),missing:[],observations:rows.map(o=>({quote:o.quote}))};
+ }};
+ assert.equal((await collectDirectPool(pin,env)).status,'DIRECT_ROUTE_DISABLED');assert.deepEqual(calls,[]);
+ const result=await collectDirectPool(pin,{...env,enabled:true});
+ assert.equal(result.status,'DISPLAY');assert.match(result.label,/rank 1.*FIX.*102 call/);
+ assert.deepEqual(calls,['/private/plaid/robinhood/resolve','/private/plaid/robinhood/quotes']);
+});
