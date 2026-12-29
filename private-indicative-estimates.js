@@ -31,7 +31,8 @@ export function estimateRank(identities,snapshots,range,spot,now,sessionOpen){
 }
 async function readJson(fetcher,url,opts,max){
  const r=await fetcher(url,{...opts,redirect:'manual',signal:AbortSignal.timeout(10000)});
- if(!r.ok||!r.body||Number(r.headers.get('Content-Length'))>max)throw Error('Provider unavailable');
+ if(!r.ok){const e=Error('Provider unavailable');e.httpStatus=r.status;throw e;}
+ if(!r.body||Number(r.headers.get('Content-Length'))>max)throw Error('Provider response unavailable');
  const reader=r.body.getReader(),dec=new TextDecoder();let size=0,text='';
  try{for(;;){const x=await reader.read();if(x.done)break;size+=x.value.byteLength;if(size>max)throw Error('Oversized response');text+=dec.decode(x.value,{stream:true});}return JSON.parse(text+dec.decode());}
  finally{try{await reader.cancel();}catch{}}
@@ -46,6 +47,8 @@ export async function handleIndicativeEstimates(request,env,{fetcher=fetch,now=D
  const {ticker,mode,scan_id,generated_at,ask_min,ask_max}=req;
  if(!/^[A-Z][A-Z0-9.-]{0,9}$/.test(ticker||'')||!['today','week'].includes(mode)||typeof scan_id!=='string'||scan_id.length>100||!Number.isFinite(stamp(generated_at))||!(n(ask_min)>=0&&n(ask_max)>=ask_min&&ask_max<=10000))throw Error();
  }catch{return respond({status:'INVALID_SELECTION'},400);}
+ let stage='STOCK_PUBLICATION',discoveryFailure=null;
+ const failure=(e)=>[401,403].includes(e?.httpStatus)?'AUTHORIZATION_REQUIRED':e?.httpStatus===429?'RATE_LIMITED':e?.name==='TimeoutError'?'TIMEOUT':'UNAVAILABLE';
  try{
  const stock=await readJson(fetcher,repo+'?v='+now(),{cf:{cacheTtl:0}},8000000);
  const row=stock.candidates?.find(x=>x.ticker===req.ticker);
@@ -54,13 +57,19 @@ export async function handleIndicativeEstimates(request,env,{fetcher=fetch,now=D
  if(!valid())return respond({status:'CURRENT_STOCK_SETUP_REQUIRED'},409);
  const selected={ticker:req.ticker,direction:row.direction,price:row.price,marketDate:stock.market_date,mode:req.mode};
  const headers={'APCA-API-KEY-ID':env.ALPACA_KEY_ID,'APCA-API-SECRET-KEY':env.ALPACA_SECRET_KEY,Accept:'application/json'};
- const ids=await collectAlpacaIdentities(selected,{enabled:true,current:valid,readPage:q=>readJson(fetcher,'https://paper-api.alpaca.markets/v2/options/contracts?'+new URLSearchParams(q),{headers},512000)});
- if(!valid()||!ids.complete)return respond({status:'DISCOVERY_INCOMPLETE'},409);
+ stage='CONTRACT_DISCOVERY';
+ const ids=await collectAlpacaIdentities(selected,{enabled:true,current:valid,readPage:async q=>{
+  try{return await readJson(fetcher,'https://paper-api.alpaca.markets/v2/options/contracts?'+new URLSearchParams(q),{headers},512000);}
+  catch(e){discoveryFailure=failure(e);throw e;}
+ }});
+ if(!valid())return respond({status:'CURRENT_STOCK_SETUP_REQUIRED'},409);
+ if(!ids.complete)return respond({status:'DISCOVERY_INCOMPLETE',reason:discoveryFailure||ids.reason||'METADATA_OR_CLOCK_UNVERIFIED'},409);
  if(!ids.identified)return respond({status:'NO_CONTRACT_IDENTITIES',identified:0});
  const q=new URLSearchParams({feed:'indicative',symbols:ids.contracts.map(x=>x.occ_symbol).join(',')});
+ stage='INDICATIVE_PRICE';
  const result=await readJson(fetcher,'https://data.alpaca.markets/v1beta1/options/snapshots?'+q,{headers},512000);
  if(!valid()||result?.next_page_token)return respond({status:'ESTIMATE_COVERAGE_INCOMPLETE'},409);
  const rank=estimateRank(ids,result.snapshots,{ask_min:req.ask_min,ask_max:req.ask_max},row.price,now(),stamp(stock.session_open_at));
  return respond({...rank,source:'ALPACA_INDICATIVE_ESTIMATES',research_only:true,verified_match:false,scan_id:stock.scan_id,generated_at:stock.generated_at,ticker:req.ticker,mode:req.mode,range:{ask_min:req.ask_min,ask_max:req.ask_max},limitations:'Modified indicative prices, not broker quotes. Volume, Greeks, actual executable price and trade eligibility not verified. Verify independently. No order or alert.'});
- }catch{return respond({status:'ESTIMATE_SOURCE_UNAVAILABLE'},502);}
+ }catch(e){return respond({status:'ESTIMATE_SOURCE_UNAVAILABLE',stage,reason:failure(e)},502);}
 }
