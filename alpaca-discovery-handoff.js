@@ -2,6 +2,7 @@
 import {scanIsFresh, stockBarDeadline, acceptOnDemandQuotePack, reviewOnDemandQuote} from './on-demand-option-quote.js';
 import {reviewManualFallback,needsOnDemandDiscovery} from './manual-quote-fallback.js';
 import {normalizeAskRange,askInRange} from './contract-ask-range.js';
+import {isDirectMetadataDiscovery} from './direct-alpaca-metadata.js';
 
 const key=(ticker,expiry,side,strike)=>[ticker,expiry,side,Number(strike)].join(':');
 const assert=(condition,message)=>{if(!condition)throw Error(message);};
@@ -47,7 +48,9 @@ function buildHandoff(batch,snapshot,discovery,ticker,mode,now,purpose){
  const technical=purpose===TECHNICAL;
  const {row,deadline}=(technical?technicalReady:ready)(batch,snapshot,ticker,now);
  assert(['today','week'].includes(mode),'INVALID_EXPIRATION_FILTER');
- assert(discovery?.format===(technical?'alpaca-technical-discovery-v1':'alpaca-discovery-only-v1')&&discovery.source==='alpaca_indicative'&&
+ const legacy=discovery?.format===(technical?'alpaca-technical-discovery-v1':'alpaca-discovery-only-v1')&&discovery.source==='alpaca_indicative';
+ const direct=!technical&&isDirectMetadataDiscovery(discovery)&&discovery.format==='alpaca-direct-contract-discovery-v1'&&discovery.source==='alpaca_contracts';
+ assert((legacy||direct)&&
    discovery.research_only===true&&discovery.quote_verification==='robinhood_on_demand_required'&&
    Array.isArray(discovery.contracts)&&discovery.contracts.length<=20,'INVALID_DISCOVERY');
  const origin=discovery.scan;
