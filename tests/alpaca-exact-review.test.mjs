@@ -725,6 +725,6 @@ test('direct bridge gives the same isolated rank as approved observations-only i
  const direct=preparePoolDisplay(pin,p,start+13000,start+14000);
  const manual=preparePoolDisplay(pin,pack(...rows),start+13000,start+14000);
  assert.equal(direct.status,'DISPLAY');assert.equal(direct.label,manual.label);
- assert.equal(direct.payload.display.contract,manual.payload.display.contract);
+ assert.deepEqual(direct.payload.display.contract,manual.payload.display.contract);
  assert.match(direct.label,/rank 1.*FIX.*102 call/);
 });
