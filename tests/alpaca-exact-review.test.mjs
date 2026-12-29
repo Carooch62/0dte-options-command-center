@@ -730,9 +730,14 @@ test('direct bridge gives the same isolated rank as approved observations-only i
 });
 
 import {collectDirectPool} from '../direct-pool-transport.js';
+import {bindDirectMetadata} from '../direct-alpaca-metadata.js';
 test('guarded no-file transport reaches the real renderer once, or stays inactive',async()=>{
  const b={...batch,scan_revision:revision,session_open_at:packet.health.session_open_at,session_close_at:packet.health.session_close_at};
- const pin=pinPool({batch:b,stock:eligible,discovery:full,symbol:'FIX',mode:'week',range:{ask_min:.10,ask_max:.30},build:'c'.repeat(40)},start+10000);
+ const direct=bindDirectMetadata({status:'DISCOVERY_COMPLETE',source:'alpaca_contracts',complete:true,identified:2,contracts:full.contracts},
+  {batch:b,stock:eligible,row:eligible.candidates[0],sourceCommit:full.scan.source_commit,ticker:'FIX',mode:'week',receivedAt:start+7000});
+ const context={batch:b,stock:eligible,discovery:direct,symbol:'FIX',mode:'week',range:{ask_min:.10,ask_max:.30},build:'c'.repeat(40)};
+ assert.throws(()=>pinPool({...context,discovery:JSON.parse(JSON.stringify(direct))},start+10000),/INVALID_DISCOVERY/);
+ const pin=pinPool(context,start+10000);
  const rows=[observation(101),observation(102)];rows[0].quote.delta=.33;
  let now=start+10000,calls=[];
  const env={enabled:false,current:p=>p===pin,now:()=>now,request:async(path,body)=>{
