@@ -5,11 +5,12 @@ export function mountIndicativeEstimatePanel(board,context){
  const panel=document.createElement('details');panel.className='panel';panel.style.margin='0.75rem 0';
  const summary=document.createElement('summary');summary.textContent='Temporary private option estimates · not verified';
  const note=document.createElement('p');note.className='smallnote';note.textContent='Alpaca indicative prices are modified estimates, not broker quotes. The main Matching contracts only filter remains unchanged. This optional review uses your current estimated ask range and expiration, and never creates a trade signal or alert.';
+ const access=document.createElement('a');access.href='/private/plaid/indicative-estimates';access.textContent='Sign in to private estimates';access.className='smallnote';
  const label=document.createElement('label');label.textContent='Triggered or setup-qualified stock: ';
  const select=document.createElement('select');select.setAttribute('aria-label','Stock for indicative research');label.append(select);
  const button=document.createElement('button');button.type='button';button.textContent='Check estimates for selected stock';
  const status=document.createElement('p');status.className='smallnote';status.setAttribute('role','status');
- panel.append(summary,note,label,button,status);board.before(panel);
+ panel.append(summary,note,access,label,button,status);board.before(panel);
  let current=null,pending=false,result=null,priorTicker='';
  const key=(d,t)=>JSON.stringify([d?.data?.scan_id,d?.data?.generated_at,t,d?.mode,d?.min,d?.max,d?.theta]);
  function wipe(text=''){result=null;status.textContent=text;}
@@ -34,10 +35,12 @@ export function mountIndicativeEstimatePanel(board,context){
  button.addEventListener('click',async()=>{
   update();if(button.disabled)return;
   const d=context(),ticker=select.value,requestKey=current;pending=true;wipe('Checking estimated prices…');update();
+  const controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),35000);
   try{
-   const response=await fetch('/private/plaid/indicative-estimates',{method:'POST',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(35000),headers:{'Content-Type':'application/json','X-Requested-With':'PrivateIndicativeResearch'},body:JSON.stringify({ticker,mode:d.mode,scan_id:d.data.scan_id,generated_at:d.data.generated_at,ask_min:d.min,ask_max:d.max})});
+   const response=await fetch('/private/plaid/indicative-estimates',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'manual',signal:controller.signal,headers:{'Content-Type':'application/json','X-Requested-With':'PrivateIndicativeResearch'},body:JSON.stringify({ticker,mode:d.mode,scan_id:d.data.scan_id,generated_at:d.data.generated_at,ask_min:d.min,ask_max:d.max})});
    if(requestKey!==key(context(),select.value))return;
-   if(response.status===401){wipe('Open Brokerage and sign in privately, then try again.');return;}
+   if(response.type==='opaqueredirect'||response.redirected||response.status===401||response.status===403||(response.status>=300&&response.status<400)){wipe('Private sign-in required. Tap Sign in to private estimates, return here, then try again.');return;}
+   if(response.headers.get('Content-Type')?.toLowerCase().includes('text/html')){wipe('Private sign-in or browser access page returned. Tap Sign in to private estimates and retry.');return;}
    if(response.status===404){wipe('Temporary estimate lane is not enabled.');return;}
    const p=await response.json();
    if(requestKey!==key(context(),select.value))return;
@@ -61,8 +64,8 @@ export function mountIndicativeEstimatePanel(board,context){
     const why={AUTHORIZATION_REQUIRED:'authorization required',RATE_LIMITED:'rate limited',TIMEOUT:'request timed out',UNAVAILABLE:'unavailable'};
     wipe((stages[p.stage]||'Estimate source')+': '+(why[p.reason]||'unavailable')+'. No estimate shown.');
    }else wipe('Estimate unavailable or incomplete. No suggestion was manufactured.');
-  }catch{if(requestKey===key(context(),select.value))wipe('Estimate source unavailable.');}
-  finally{pending=false;update();}
+  }catch(e){if(requestKey===key(context(),select.value))wipe(e?.name==='AbortError'||e?.name==='TimeoutError'?'Estimate request timed out. Check data and retry a fresh stock.':'Browser could not reach the private estimate endpoint. Tap Sign in to private estimates, return here and retry.');}
+  finally{clearTimeout(deadline);pending=false;update();}
  });
  // Local expiry only; never triggers a provider request.
  setInterval(update,1000);
