@@ -49,7 +49,18 @@ export function mountIndicativeEstimatePanel(board,context){
     result={validUntil};
     status.textContent='Top observed indicative estimate · '+o.ticker+' '+o.expiry+' $'+o.strike+' '+o.side.toUpperCase()+' · estimated ask $'+o.estimated_ask.toFixed(2)+' · '+p.observed+'/'+p.identified+' estimates available. Not an actual market ask, verified match, or purchase instruction. Check the contract in Robinhood.';
    }else if(p.status==='NO_ESTIMATED_MATCH')wipe('No observed estimate matched this range. Actual broker pricing is not checked.');
-   else wipe('Estimate unavailable or incomplete. No suggestion was manufactured.');
+   else if(p.status==='CURRENT_STOCK_SETUP_REQUIRED')wipe('Stock snapshot changed or expired. Check data before trying another fresh stock.');
+   else if(p.status==='CONFIGURATION_REQUIRED')wipe('The private estimate credentials are not configured.');
+   else if(p.status==='NO_CONTRACT_IDENTITIES')wipe('No standard contracts were found in this expiration and strike range.');
+   else if(p.status==='DISCOVERY_INCOMPLETE'){
+    const why={AUTHORIZATION_REQUIRED:'provider refused authorization',RATE_LIMITED:'provider rate limited the request',TIMEOUT:'provider request timed out',UNAVAILABLE:'provider request was unavailable',COMPLETE_POOL_EXCEEDS_BOUND:'complete pool exceeded the 20-contract safety limit',METADATA_OR_CLOCK_UNVERIFIED:'contract metadata or source clock could not be validated',PAGINATION_LIMIT:'pagination did not complete'};
+    wipe('Contract discovery incomplete: '+(why[p.reason]||'contract list not verified')+'. No estimate shown.');
+   }else if(p.status==='ESTIMATE_COVERAGE_INCOMPLETE')wipe('No current estimate passed the quality checks; price coverage is incomplete.');
+   else if(p.status==='ESTIMATE_SOURCE_UNAVAILABLE'){
+    const stages={STOCK_PUBLICATION:'stock publication',CONTRACT_DISCOVERY:'contract discovery',INDICATIVE_PRICE:'indicative price source'};
+    const why={AUTHORIZATION_REQUIRED:'authorization required',RATE_LIMITED:'rate limited',TIMEOUT:'request timed out',UNAVAILABLE:'unavailable'};
+    wipe((stages[p.stage]||'Estimate source')+': '+(why[p.reason]||'unavailable')+'. No estimate shown.');
+   }else wipe('Estimate unavailable or incomplete. No suggestion was manufactured.');
   }catch{if(requestKey===key(context(),select.value))wipe('Estimate source unavailable.');}
   finally{pending=false;update();}
  });
