@@ -5,7 +5,7 @@ export function mountIndicativeEstimatePanel(board,context){
  const panel=document.createElement('details');panel.className='panel';panel.style.margin='0.75rem 0';
  const summary=document.createElement('summary');summary.textContent='Temporary private option estimates · not verified';
  const note=document.createElement('p');note.className='smallnote';note.textContent='Alpaca indicative prices are modified estimates, not broker quotes. The main Matching contracts only filter remains unchanged. This optional review uses your current estimated ask range and expiration, and never creates a trade signal or alert.';
- const access=document.createElement('a');access.href='/private/plaid/indicative-estimates';access.textContent='Sign in to private estimates';access.className='smallnote';
+ const access=document.createElement('a');access.href='/private/plaid/indicative-estimates';access.textContent='Sign in to private estimates';access.className='smallnote';access.style.display='block';access.style.marginBottom='0.5rem';
  const label=document.createElement('label');label.textContent='Triggered or setup-qualified stock: ';
  const select=document.createElement('select');select.setAttribute('aria-label','Stock for indicative research');label.append(select);
  const button=document.createElement('button');button.type='button';button.textContent='Check estimates for selected stock';
