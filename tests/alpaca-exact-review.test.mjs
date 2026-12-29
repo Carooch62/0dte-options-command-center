@@ -742,7 +742,7 @@ test('guarded no-file transport reaches the real renderer once, or stays inactiv
  let now=start+10000,calls=[];
  const env={enabled:false,current:p=>p===pin,now:()=>now,request:async(path,body)=>{
   calls.push(path);
-  if(path.endsWith('/resolve')){
+  if(path.endsWith('/direct-resolve')){
    now=start+11000;
    return {ok:true,source:'Robinhood MCP metadata',resolved_at:at(11000),results:rows.map((o,i)=>({contract:body.contracts[i],status:'EXACT_METADATA_MATCH',instrument:o.instrument}))};
   }
@@ -753,5 +753,5 @@ test('guarded no-file transport reaches the real renderer once, or stays inactiv
  assert.equal((await collectDirectPool(pin,env)).status,'DIRECT_ROUTE_DISABLED');assert.deepEqual(calls,[]);
  const result=await collectDirectPool(pin,{...env,enabled:true});
  assert.equal(result.status,'DISPLAY');assert.match(result.label,/rank 1.*FIX.*102 call/);
- assert.deepEqual(calls,['/private/plaid/robinhood/resolve','/private/plaid/robinhood/quotes']);
+ assert.deepEqual(calls,['/private/plaid/robinhood/direct-resolve','/private/plaid/robinhood/direct-quotes']);
 });
