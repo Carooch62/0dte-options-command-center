@@ -77,3 +77,22 @@ test('optional exact alternate owner applies to estimate access only and stays d
  assert.equal((await handleIndicativeEstimates(post('other@privaterelay.appleid.com'),configured,deps)).status,401);
  assert.equal(calls,0);
 });
+
+test('alternate owner keeps explicit non-enumerable verifier bindings',async()=>{
+ const origin='https://0dte-options-command-center.h69htk56cq.workers.dev',route='/private/plaid/indicative-estimates';
+ const env={ALPACA_INDICATIVE_ENABLED:'true',CF_ACCESS_EMAIL:'owner@example.com',ALPACA_INDICATIVE_OWNER_EMAIL:'alias@example.com'};
+ Object.defineProperties(env,{CF_ACCESS_AUD:{value:'a'.repeat(64)},CF_ACCESS_TEAM_DOMAIN:{value:'example.cloudflareaccess.com'}});
+ const checkAccess=async(req,e)=>e.CF_ACCESS_EMAIL==='alias@example.com'&&e.CF_ACCESS_AUD===env.CF_ACCESS_AUD&&e.CF_ACCESS_TEAM_DOMAIN===env.CF_ACCESS_TEAM_DOMAIN;
+ assert.equal((await handleIndicativeEstimates(new Request(origin+route),env,{checkAccess})).status,200);
+});
+test('handoff diagnostic reports only coarse presence and never permits a request',async()=>{
+ const url='https://0dte-options-command-center.h69htk56cq.workers.dev/private/plaid/indicative-estimates?access_return=1';
+ const env={ALPACA_INDICATIVE_ENABLED:'true'};
+ const cases=[[{},'SESSION_HANDOFF_MISSING'],[{Cookie:'unrelated=foo; CF_Authorization=not-a-real-token'},'ASSERTION_MISSING_COOKIE_PRESENT'],[{'Cf-Access-Jwt-Assertion':'invalid-secret-token'},'ASSERTION_NOT_ACCEPTED']];
+ let calls=0;
+ for(const [headers,code] of cases){
+  const r=await handleIndicativeEstimates(new Request(url,{headers}),env,{checkAccess:async()=>false,fetcher:async()=>{calls++;throw Error('Unexpected provider call');}});
+  assert.equal(r.status,401);const html=await r.text();assert.ok(html.includes('Diagnostic: '+code));assert.doesNotMatch(html,/not-a-real-token|invalid-secret-token|unrelated=foo/);
+ }
+ assert.equal(calls,0);
+});
