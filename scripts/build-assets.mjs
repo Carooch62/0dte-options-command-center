@@ -60,7 +60,7 @@ const assets = [
 ];
 if (process.env.INCLUDE_ISOLATED_QUOTE_REVIEW === 'true') {
   assets.push("on-demand-option-quote.html", "on-demand-option-quote.js", "on-demand-option-quote-panel.js", "manual-quote-fallback.js");
-  assets.push("alpaca-option-quote.html", "alpaca-quote-panel.js", "alpaca-pool-display.js", "alpaca-discovery-handoff.js");
+  assets.push("alpaca-option-quote.html", "alpaca-quote-panel.js", "alpaca-pool-display.js", "alpaca-discovery-handoff.js", "direct-alpaca-metadata.js", "direct-pool-bridge.js", "direct-pool-transport.js");
   assets.push("alpaca-ranking-qa.html", "alpaca-ranking-qa.js", "alpaca-research-rank.js");
 }
 for (const file of assets) {
