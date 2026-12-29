@@ -23,7 +23,7 @@ class ClosingCaptureTests(unittest.TestCase):
             self.assertEqual(result['status'],'INCOMPLETE');self.assertEqual(result['final_bars'],1)
             self.assertEqual(source.read_text(),original)
             self.assertEqual(collect(folder,now,lambda *a:self.fail('duplicate fetch'))['status'],'ALREADY_CAPTURED')
-            later=collect(folder,now+timedelta(minutes=15),lambda t,n:{'ticker':t,'bar_end':'2026-11-18T21:00:00Z'})
+            later=collect(folder,now+timedelta(minutes=15),lambda t,n:{'ticker':t,'price':10,'bar_end':'2026-11-18T21:00:00Z'})
             self.assertEqual(later['status'],'FINAL_BARS_CAPTURED')
             self.assertEqual(len(list(Path(folder,'closing-evidence').glob('*.json'))),2)
 
