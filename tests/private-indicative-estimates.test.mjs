@@ -38,3 +38,22 @@ test('top-level sign-in page is owner-gated and never calls providers',async()=>
  assert.equal(authorized.status,200);assert.match(await authorized.text(),/Private estimate access confirmed/);
  assert.equal(authorized.headers.get('Cache-Control'),'private, no-store');assert.equal(calls,0);
 });
+
+test('missing owner session starts Cloudflare sign-in using fixed configured destination without looping',async()=>{
+ const origin='https://0dte-options-command-center.h69htk56cq.workers.dev',route='/private/plaid/indicative-estimates',aud='a'.repeat(64);
+ const env={ALPACA_INDICATIVE_ENABLED:'true',CF_ACCESS_TEAM_DOMAIN:'test.cloudflareaccess.com',CF_ACCESS_AUD:aud};
+ let calls=0;const fetcher=async()=>{calls++;throw Error('Unexpected provider call');};
+ const deps={fetcher,checkAccess:async()=>false};
+ const response=await handleIndicativeEstimates(new Request(origin+route+'?redirect_url=https://evil.invalid'),env,deps);
+ assert.equal(response.status,302);
+ const location=new URL(response.headers.get('Location'));
+ assert.equal(location.origin,'https://test.cloudflareaccess.com');
+ assert.equal(location.pathname,'/cdn-cgi/access/login/0dte-options-command-center.h69htk56cq.workers.dev');
+ assert.equal(location.searchParams.get('kid'),aud);
+ assert.equal(location.searchParams.get('redirect_url'),route+'?access_return=1');
+ const returned=await handleIndicativeEstimates(new Request(origin+route+'?access_return=1'),env,deps);
+ assert.equal(returned.status,401);assert.match(await returned.text(),/Continue to Cloudflare sign-in/);
+ const badEnv={...env,CF_ACCESS_TEAM_DOMAIN:'evil.invalid'};
+ const denied=await handleIndicativeEstimates(new Request(origin+route),badEnv,deps);assert.equal(denied.status,401);assert.equal(denied.headers.get('Location'),null);
+ assert.equal(calls,0);
+});

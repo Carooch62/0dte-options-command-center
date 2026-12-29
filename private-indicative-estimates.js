@@ -8,8 +8,18 @@ const route='/private/plaid/indicative-estimates';
 const origin='https://0dte-options-command-center.h69htk56cq.workers.dev';
 const repo='https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/market-dashboard.json';
 const respond=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
+// Cloudflare's Access login URL format is documented and implemented by
+// cloudflare/pages-plugins packages/cloudflare-access/src/api/index.ts.
+// Use only configured team/AUD and a fixed return path; no caller-supplied redirects.
+export function estimateLoginURL(env){
+ const domain=env.CF_ACCESS_TEAM_DOMAIN,aud=env.CF_ACCESS_AUD;
+ if(!/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(domain||'')||!/^[a-f0-9]{64}$/i.test(aud||''))return null;
+ const login=new URL('/cdn-cgi/access/login/'+new URL(origin).hostname,'https://'+domain);
+ login.searchParams.set('kid',aud);login.searchParams.set('redirect_url',route+'?access_return=1');
+ return login.toString();
+}
 const accessPage=authorized=>new Response(
- '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Private option estimates</title><main><h1>'+ (authorized?'Private estimate access confirmed':'Private sign-in required') +'</h1><p>'+ (authorized?'Your private session is ready. Return to the scanner, check data, and request an estimate for a fresh stock. No provider request was made.':'Sign in using the private Brokerage access link and return to the scanner. No provider request was made.') +'</p><p><a href="/dashboard_liquid.html">Return to scanner</a></p><p><a href="/brokerage.html">Open Brokerage</a></p></main></html>',
+ '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Private option estimates</title><main><h1>'+ (authorized?'Private estimate access confirmed':'Private sign-in required') +'</h1><p>'+ (authorized?'Your private session is ready. Return to the scanner, check data, and request an estimate for a fresh stock. No provider request was made.':'Cloudflare has not confirmed your private session. Try the direct sign-in link below. If this page returns after sign-in, open the same link in Safari. No provider request was made.') +'</p>'+(!authorized?'<p><a href="/private/plaid/indicative-estimates">Continue to Cloudflare sign-in</a></p>':'')+'<p><a href="/dashboard_liquid.html">Return to scanner</a></p></main></html>',
  {status:authorized?200:401,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
 const n=x=>typeof x==='number'&&Number.isFinite(x)?x:NaN;
 const stamp=x=>typeof x==='string'&&/T.*(?:Z|[+-]\d\d:\d\d)$/.test(x)?Date.parse(x):NaN;
@@ -45,7 +55,13 @@ export async function handleIndicativeEstimates(request,env,{fetcher=fetch,now=D
  if(url.origin!==origin||url.pathname!==route||env.APP_ENV==='preview'||env.ALPACA_INDICATIVE_ENABLED!=='true')return respond({status:'DISABLED'},404);
  // A deliberate top-level GET lets Cloudflare Access complete its sign-in
  // flow without a cross-origin fetch redirect or any provider data request.
- if(request.method==='GET')return accessPage(await checkAccess(request,env,now())===true);
+ if(request.method==='GET'){
+  if(await checkAccess(request,env,now())===true)return accessPage(true);
+  const login=estimateLoginURL(env);
+  // Do not loop if Access returns without a valid owner assertion.
+  if(!login||url.searchParams.get('access_return')==='1')return accessPage(false);
+  return new Response(null,{status:302,headers:{Location:login,'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'}});
+ }
  if(request.method!=='POST'||request.headers.get('Origin')!==origin||request.headers.get('X-Requested-With')!=='PrivateIndicativeResearch')return respond({status:'INVALID_REQUEST'},403);
  if(await checkAccess(request,env,now())!==true)return respond({status:'PRIVATE_SIGN_IN_REQUIRED'},401);
  if(!env.ALPACA_KEY_ID||!env.ALPACA_SECRET_KEY)return respond({status:'CONFIGURATION_REQUIRED'},503);
