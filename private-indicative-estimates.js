@@ -8,6 +8,9 @@ const route='/private/plaid/indicative-estimates';
 const origin='https://0dte-options-command-center.h69htk56cq.workers.dev';
 const repo='https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/market-dashboard.json';
 const respond=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
+const accessPage=authorized=>new Response(
+ '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Private option estimates</title><main><h1>'+ (authorized?'Private estimate access confirmed':'Private sign-in required') +'</h1><p>'+ (authorized?'Your private session is ready. Return to the scanner, check data, and request an estimate for a fresh stock. No provider request was made.':'Sign in using the private Brokerage access link and return to the scanner. No provider request was made.') +'</p><p><a href="/dashboard_liquid.html">Return to scanner</a></p><p><a href="/brokerage.html">Open Brokerage</a></p></main></html>',
+ {status:authorized?200:401,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
 const n=x=>typeof x==='number'&&Number.isFinite(x)?x:NaN;
 const stamp=x=>typeof x==='string'&&/T.*(?:Z|[+-]\d\d:\d\d)$/.test(x)?Date.parse(x):NaN;
 const day=t=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(t);
@@ -40,6 +43,9 @@ async function readJson(fetcher,url,opts,max){
 export async function handleIndicativeEstimates(request,env,{fetcher=fetch,now=Date.now,checkAccess=verifyAccess}={}){
  const url=new URL(request.url);
  if(url.origin!==origin||url.pathname!==route||env.APP_ENV==='preview'||env.ALPACA_INDICATIVE_ENABLED!=='true')return respond({status:'DISABLED'},404);
+ // A deliberate top-level GET lets Cloudflare Access complete its sign-in
+ // flow without a cross-origin fetch redirect or any provider data request.
+ if(request.method==='GET')return accessPage(await checkAccess(request,env,now())===true);
  if(request.method!=='POST'||request.headers.get('Origin')!==origin||request.headers.get('X-Requested-With')!=='PrivateIndicativeResearch')return respond({status:'INVALID_REQUEST'},403);
  if(await checkAccess(request,env,now())!==true)return respond({status:'PRIVATE_SIGN_IN_REQUIRED'},401);
  if(!env.ALPACA_KEY_ID||!env.ALPACA_SECRET_KEY)return respond({status:'CONFIGURATION_REQUIRED'},503);
