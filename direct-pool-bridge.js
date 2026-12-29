@@ -13,6 +13,10 @@ function checkedPin(pin,now){
  const at=pin?.at, generated=stamp(pin?.manifest?.generated_at), deadline=pin?.deadline;
  require(pin?.manifest?.format==='isolated-pool-request-v1'&&pin.manifest.source==='isolated_test'&&/^test-\d+$/.test(pin.manifest.scan_id||'')&&
   Number.isFinite(at)&&Number.isFinite(generated)&&Number.isFinite(deadline)&&generated<=at&&at===stamp(pin.manifest.requested_at)&&at<=now&&now<=deadline,'PIN_EXPIRED_OR_INVALID');
+ require(pin.batch?.environment==='isolated_test'&&pin.batch.market_session==='OPEN'&&pin.batch.scan_id===pin.manifest.scan_id&&pin.batch.generated_at===pin.manifest.generated_at&&
+  pin.batch.scan_revision===pin.manifest.scan_revision&&/^sha256:[a-f0-9]{64}$/.test(pin.manifest.scan_revision||'')&&
+  pin.stock?.scan_id===pin.batch.scan_id&&pin.stock.generated_at===pin.batch.generated_at&&pin.stock.market_session==='OPEN'&&
+  stamp(pin.batch.session_close_at)>now&&deadline<stamp(pin.batch.session_close_at),'SCAN_CONTEXT_INVALID');
  require(pin.manifest.candidates?.length===1&&pin.manifest.candidates[0].ticker===pin.symbol&&Array.isArray(pin.options)&&pin.options.length>=1&&pin.options.length<=20,'POOL_INVALID');
  const options=pin.options, listed=pin.manifest.candidates[0].options;
  require(JSON.stringify(listed)===JSON.stringify(options),'POOL_PIN_MISMATCH');
