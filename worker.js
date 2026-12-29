@@ -1,3 +1,4 @@
+import {handleIndicativeEstimates} from './private-indicative-estimates.js';
 import {blockingScanRun} from './scan-queue.js';
 // Keep the already-created Durable Object class exported during the November 18 rollback.
 // Existing encrypted state remains in Cloudflare; no background monitoring runs here.
@@ -139,6 +140,7 @@ export default {
       if(url.pathname.startsWith('/private/')||url.pathname==='/refresh')return response({ok:false,error:'Private connections and scan requests are disabled in branch previews.'},403,request);
       if(url.pathname==='/health')return response({ok:true,environment:'preview',private_connections:false,scan_requests:false},200,request);
     }
+    if(url.pathname==='/private/plaid/indicative-estimates')return handleIndicativeEstimates(request,env);
     if(url.pathname.startsWith('/private/plaid/robinhood/')) {
       try{return await handleRobinhood(request,env)}catch{return response({ok:false,error:'Private Robinhood service unavailable'},502,request)}
     }

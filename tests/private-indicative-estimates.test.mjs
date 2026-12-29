@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {estimateRank,handleIndicativeEstimates} from '../private-indicative-estimates.js';
+const now=Date.parse('2026-12-29T15:40:00Z'),open=Date.parse('2026-12-29T14:30:00Z');
+const options=[{ticker:'FIX',occ_symbol:'FIX261229C00100000',expiry:'2026-12-29',side:'call',strike:100},{ticker:'FIX',occ_symbol:'FIX261229C00101000',expiry:'2026-12-29',side:'call',strike:101}];
+const identities={source:'alpaca_contracts',complete:true,contracts:options};
+const snapshots=Object.fromEntries(options.map((o,i)=>[o.occ_symbol,{latestQuote:{bp:i?.25:.85,ap:i?.26:.86,t:new Date(now-1000).toISOString()}}]));
+test('indicative results stay estimated, respect dynamic ask and current clocks',()=>{
+ const range={ask_min:.1,ask_max:.3},result=estimateRank(identities,snapshots,range,100,now,open);
+ assert.equal(result.status,'ESTIMATED_RESEARCH_ONLY');assert.equal(result.top.occ_symbol,options[1].occ_symbol);assert.equal(result.top.estimated_ask,.26);assert.equal(result.top.ask,undefined);
+ assert.equal(estimateRank(identities,snapshots,{ask_min:.9,ask_max:1},100,now,open).status,'NO_ESTIMATED_MATCH');
+ assert.equal(estimateRank(identities,snapshots,range,100,now+61000,open).status,'ESTIMATE_COVERAGE_INCOMPLETE');
+});
+test('disabled or unauthorized endpoint never requests provider data',async()=>{
+ const origin='https://0dte-options-command-center.h69htk56cq.workers.dev';
+ const request=new Request(origin+'/private/plaid/indicative-estimates',{method:'POST',headers:{Origin:origin,'X-Requested-With':'PrivateIndicativeResearch'},body:'{}'});
+ let calls=0;const fetcher=async()=>{calls++;throw Error('Unexpected network');};
+ assert.equal((await handleIndicativeEstimates(request,{}, {fetcher,now:()=>now})).status,404);
+ assert.equal((await handleIndicativeEstimates(request,{ALPACA_INDICATIVE_ENABLED:'true'},{fetcher,now:()=>now,checkAccess:async()=>false})).status,401);
+ assert.equal(calls,0);
+});
