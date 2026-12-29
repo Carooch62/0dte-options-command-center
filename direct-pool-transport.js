@@ -13,8 +13,8 @@ export async function collectDirectPool(pin, env){
  };
  try{
    if(!current())return {status:'SELECTION_CHANGED'};
-   const resolution=await request('/private/plaid/robinhood/resolve',directResolveRequest(pin,env.now()));
-   const quotes=await request('/private/plaid/robinhood/quotes',directQuoteRequest(pin,resolution,env.now()));
+   const resolution=await request('/private/plaid/robinhood/direct-resolve',directResolveRequest(pin,env.now()));
+   const quotes=await request('/private/plaid/robinhood/direct-quotes',directQuoteRequest(pin,resolution,env.now()));
    const received=env.now();
    const pack=assembleDirectPoolPack(pin,resolution,quotes,received);
    if(!current())return {status:'SELECTION_CHANGED'};
