@@ -55,3 +55,25 @@ export async function collectAlpacaIdentities(selection,env){
  }catch{return {status:'DISCOVERY_INCOMPLETE',reason:'METADATA_OR_CLOCK_UNVERIFIED'};}
  return {status:'DISCOVERY_INCOMPLETE',reason:'PAGINATION_LIMIT'};
 }
+
+// Bind a projected pool to the original immutable scan. This marker is local
+// to this module instance: imported JSON cannot impersonate a direct result.
+const directPacks=new WeakSet();
+export const isDirectMetadataDiscovery=value=>!!value&&directPacks.has(value);
+export function bindDirectMetadata(result,context){
+ const {batch,stock,row,sourceCommit,ticker,mode,receivedAt}=context;
+ require(result?.status==='DISCOVERY_COMPLETE'&&result.source==='alpaca_contracts'&&result.complete===true&&
+  Array.isArray(result.contracts)&&result.identified===result.contracts.length&&result.contracts.length<=20,'DISCOVERY_INCOMPLETE');
+ require(batch?.environment==='isolated_test'&&batch.market_session==='OPEN'&&stock?.market_session==='OPEN'&&batch.scan_id===stock.scan_id&&batch.generated_at===stock.generated_at&&
+  row?.ticker===ticker&&row.setup_qualified===true&&row.bar_complete===true&&['TRIGGERED','CONFIRMED'].includes(row.execution_state)&&
+  ['today','week'].includes(mode)&&/^sha256:[a-f0-9]{64}$/.test(batch.scan_revision||'')&&/^[a-f0-9]{40}$/.test(sourceCommit||''),'PIN_CONTEXT_INVALID');
+ const generated=Date.parse(batch.generated_at),bar=Date.parse(row.bar_end),close=Date.parse(batch.session_close_at);
+ require(Number.isFinite(generated)&&Number.isFinite(bar)&&Number.isFinite(close)&&
+  receivedAt>=generated&&receivedAt>=bar&&receivedAt<=Math.min(generated+480000,bar+480000,close-1),'DISCOVERY_EXPIRED');
+ const pack=Object.freeze({format:'alpaca-direct-contract-discovery-v1',source:'alpaca_contracts',research_only:true,
+  quote_verification:'robinhood_on_demand_required',complete:true,identified:result.identified,
+  contracts:Object.freeze(result.contracts.map(o=>Object.freeze({...o}))),
+  scan:Object.freeze({scan_id:batch.scan_id,revision:batch.scan_revision,source_commit:sourceCommit,generated_at:batch.generated_at,
+    bar_end:row.bar_end,ticker,mode,discovered_at:new Date(receivedAt).toISOString()})});
+ directPacks.add(pack);return pack;
+}
