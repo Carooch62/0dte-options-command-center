@@ -19,3 +19,11 @@ test('disabled or unauthorized endpoint never requests provider data',async()=>{
  assert.equal((await handleIndicativeEstimates(request,{ALPACA_INDICATIVE_ENABLED:'true'},{fetcher,now:()=>now,checkAccess:async()=>false})).status,401);
  assert.equal(calls,0);
 });
+test('discovery authorization errors are classified without passing raw provider data',async()=>{
+ const origin='https://0dte-options-command-center.h69htk56cq.workers.dev',generated_at=new Date(now-1000).toISOString();
+ const request=new Request(origin+'/private/plaid/indicative-estimates',{method:'POST',headers:{Origin:origin,'X-Requested-With':'PrivateIndicativeResearch'},body:JSON.stringify({ticker:'FIX',mode:'today',scan_id:'test-1',generated_at,ask_min:.1,ask_max:1})});
+ const stock={scan_id:'test-1',generated_at,market_date:'2026-12-29',market_session:'OPEN',session_open_at:new Date(open).toISOString(),session_close_at:'2026-12-29T21:00:00Z',candidates:[{ticker:'FIX',direction:'UP',price:100,bar_end:generated_at,bar_complete:true,market_date:'2026-12-29',trigger_crossed:true}]};
+ let calls=0;const fetcher=async()=>++calls===1?Response.json(stock):new Response('secret provider response',{status:401});
+ const response=await handleIndicativeEstimates(request,{ALPACA_INDICATIVE_ENABLED:'true',ALPACA_KEY_ID:'fake',ALPACA_SECRET_KEY:'fake'},{fetcher,now:()=>now,checkAccess:async()=>true});
+ assert.equal(response.status,409);assert.deepEqual(await response.json(),{status:'DISCOVERY_INCOMPLETE',reason:'AUTHORIZATION_REQUIRED'});assert.equal(calls,2);
+});
