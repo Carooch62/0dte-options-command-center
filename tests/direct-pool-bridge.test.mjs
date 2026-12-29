@@ -6,6 +6,9 @@ const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-22222
 function fixture(){
  const options=[100,101].map(strike=>({contract_id:'EXMP261229C'+String(strike*1000).padStart(8,'0'),expiry:'2026-12-29',side:'call',strike}));
  const pin={at,deadline:at+120000,symbol:'EXMP',options,manifest:{format:'isolated-pool-request-v1',source:'isolated_test',scan_id:'test-999',generated_at:iso(at-1000),requested_at:iso(at),candidates:[{ticker:'EXMP',options:structuredClone(options)}]}};
+ pin.manifest.scan_revision='sha256:'+'a'.repeat(64);
+ pin.batch={environment:'isolated_test',market_session:'OPEN',scan_id:pin.manifest.scan_id,generated_at:pin.manifest.generated_at,scan_revision:pin.manifest.scan_revision,session_close_at:iso(at+3600000)};
+ pin.stock={scan_id:pin.batch.scan_id,generated_at:pin.batch.generated_at,market_session:'OPEN'};
  const resolution={ok:true,source:'Robinhood MCP metadata',resolved_at:iso(at+1000),results:options.map((o,i)=>({contract:{ticker:'EXMP',expiry:o.expiry,side:o.side,strike:o.strike},status:'EXACT_METADATA_MATCH',instrument:{id:ids[i],chain_symbol:'EXMP',expiration_date:o.expiry,type:o.side,strike_price:o.strike,state:'active',tradability:'tradable',trade_value_multiplier:100,sellout_datetime:iso(at+600000)}}))};
  const quotes={ok:true,source:'Robinhood MCP',received_at:iso(at+2000),missing:[],observations:ids.map((id,i)=>({quote:{instrument_id:id,bid_price:.18+i*.1,ask_price:.20+i*.1,bid_size:10,ask_size:5,delta:.42,theta:-.03,volume:50,updated_at:iso(at+1500)}}))};
  return {pin,resolution,quotes};
@@ -41,6 +44,8 @@ for(const [name,mutate] of [
  ['no theta',f=>delete f.quotes.observations[0].quote.theta],
  ['invalid multiplier',f=>f.resolution.results[0].instrument.trade_value_multiplier=50],
  ['expired sellout',f=>f.resolution.results[0].instrument.sellout_datetime=iso(at)],
+ ['closed stock session',f=>f.pin.stock.market_session='CLOSED'],
+ ['wrong scan revision',f=>f.pin.batch.scan_revision='sha256:'+'b'.repeat(64)],
  ['wrong source',f=>f.quotes.source='unverified']
 ]){
  test('rejects '+name,()=>{const f=fixture();mutate(f);assert.throws(()=>assembleDirectPoolPack(f.pin,f.resolution,f.quotes,now));});
