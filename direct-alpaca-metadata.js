@@ -20,14 +20,15 @@ function identity(c,q){
   Number.isFinite(strike)&&strike>0&&strike>=num(q.strike_price_gte)-1e-9&&strike<=num(q.strike_price_lte)+1e-9&&
   Number.isSafeInteger(Math.round(strike*1000))&&Math.abs(strike*1000-Math.round(strike*1000))<1e-6,'METADATA_IDENTITY_INVALID');
  const occ=ticker+exp.slice(2).replaceAll('-','')+(side==='call'?'C':'P')+String(Math.round(strike*1000)).padStart(8,'0');
- require(c.symbol===occ&&typeof c.tradable==='boolean'&&Number.isFinite(num(c.size))&&
+ require(c.symbol===occ&&typeof c.tradable==='boolean'&&Number.isFinite(num(c.size))&&Number.isFinite(num(c.multiplier))&&
   typeof c.underlying_asset_id==='string'&&c.underlying_asset_id&&Array.isArray(c.deliverables),'METADATA_INCOMPLETE');
  // Deliberately exclude adjusted/nonstandard contracts instead of assuming 100 shares.
- if(c.tradable!==true||num(c.size)!==100||c.multiplier!==undefined&&num(c.multiplier)!==100||c.deliverables.length!==1)return null;
+ if(c.tradable!==true||num(c.size)!==100||num(c.multiplier)!==100||c.deliverables.length!==1)return null;
  const d=c.deliverables[0];
- require(d&&typeof d.asset_type==='string'&&typeof d.symbol==='string'&&typeof d.asset_id==='string'&&
-  Number.isFinite(num(d.amount))&&Number.isFinite(num(d.allocation_percentage))&&typeof d.delayed_settlement==='boolean','DELIVERABLE_INCOMPLETE');
- if(d.asset_type!=='equity'||d.symbol!==ticker||d.asset_id!==c.underlying_asset_id||num(d.amount)!==100||num(d.allocation_percentage)!==100||d.delayed_settlement)return null;
+ require(d&&['equity','cash'].includes(d.type)&&typeof d.symbol==='string'&&typeof d.delayed_settlement==='boolean','DELIVERABLE_INCOMPLETE');
+ if(d.type==='cash'||d.delayed_settlement)return null;
+ require(typeof d.asset_id==='string'&&Number.isFinite(num(d.amount))&&Number.isFinite(num(d.allocation_percentage)),'DELIVERABLE_INCOMPLETE');
+ if(d.symbol!==ticker||d.asset_id!==c.underlying_asset_id||num(d.amount)!==100||num(d.allocation_percentage)!==100)return null;
  return {occ_symbol:occ,ticker,expiry:exp,side,strike};
 }
 export async function collectAlpacaIdentities(selection,env){
