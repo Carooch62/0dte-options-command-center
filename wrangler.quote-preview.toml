@@ -1,5 +1,7 @@
-# Version upload ONLY, to the existing isolated test Worker.
-# No KV, Durable Objects, secrets, routes, cron triggers or brokerage bindings.
-name = "0dte-options-command-center-test"
+# Standalone synthetic-only Worker. No routes, bindings, cron or broker secrets.
+name = "0dte-synth-quote-sandbox-6b17a0"
 main = "quote-preview-worker.js"
 compatibility_date = "2026-09-28"
+workers_dev = true
+[vars]
+QUOTE_SANDBOX_MARKER = "carooch62-synthetic-quote-20261230-v1"

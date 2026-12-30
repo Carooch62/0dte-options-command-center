@@ -1,4 +1,4 @@
-name: Upload synthetic quote preview
+name: Deploy isolated synthetic quote sandbox
 on:
   push:
     branches: [review/quote-synthetic-preview-20261230]
@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 jobs:
-  preview:
+  sandbox:
     if: github.ref == 'refs/heads/review/quote-synthetic-preview-20261230'
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -26,8 +26,30 @@ jobs:
           node-version: 22
       - name: Test synthetic-only entry point
         run: node --test tests/quote-preview-demo.test.mjs
-      - name: Upload isolated version without changing traffic
-        run: npx --yes wrangler@4 versions upload --config wrangler.quote-preview.toml --preview-alias quote-synthetic-20261230
+      - name: Protect existing Workers from overwrite
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          const {CF_TOKEN, CF_ACCOUNT} = process.env;
+          if (!CF_TOKEN || !CF_ACCOUNT) throw Error('Cloudflare deployment credentials unavailable');
+          const name = '0dte-synth-quote-sandbox-6b17a0';
+          const res = await fetch('https://api.cloudflare.com/client/v4/accounts/' +
+            encodeURIComponent(CF_ACCOUNT) + '/workers/scripts/' + name + '/settings',
+            {headers: {Authorization: 'Bearer ' + CF_TOKEN}});
+          if (res.status === 404) {
+            console.log('Dedicated sandbox name is available.');
+          } else if (res.ok) {
+            const data = await res.json();
+            const marker = data.result?.bindings?.find(b => b.name === 'QUOTE_SANDBOX_MARKER');
+            if (marker?.type !== 'plain_text' || marker.text !== 'carooch62-synthetic-quote-20261230-v1')
+              throw Error('Refusing to overwrite an unrecognized Worker');
+            console.log('Existing dedicated sandbox marker verified.');
+          } else throw Error('Cannot verify sandbox ownership; HTTP ' + res.status);
+          NODE
+      - name: Deploy standalone synthetic sandbox only
+        run: npx --yes wrangler@4 deploy --config wrangler.quote-preview.toml
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
