@@ -1,3 +1,4 @@
+import {isDashboardDataPath,serveDashboardData} from './dashboard-data-proxy.js';
 import {handleIndicativeEstimates} from './private-indicative-estimates.js';
 import {blockingScanRun} from './scan-queue.js';
 // Keep the already-created Durable Object class exported during the November 18 rollback.
@@ -199,10 +200,7 @@ export default {
         return response({ok:true,status:'ACCEPTED',request_id:id},202,request);
       }
       // Data commits do not require redeploying the Worker asset bundle.
-      if(/^\/data\/(market-dashboard|market|scan-health|scan-history|scan-receipts|feedback|option-observations)\.json$/.test(url.pathname)) {
-        const r=await fetch(`https://raw.githubusercontent.com/${REPO}/main${url.pathname}?v=${Date.now()}`,{cf:{cacheTtl:0},signal:AbortSignal.timeout(15000)});
-        return new Response(r.body,{status:r.status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
-      }
+      if(isDashboardDataPath(url.pathname))return serveDashboardData(request);
       return env.ASSETS.fetch(request);
     }catch(e){return response({ok:false,error:e.message},502,request);}
   }
