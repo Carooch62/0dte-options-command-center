@@ -1,0 +1,9 @@
+name = "0dte-alpaca-rh-preview-8c42e1"
+main = "quote-bridge-preview-worker.js"
+compatibility_date = "2026-09-28"
+workers_dev = true
+
+# No credentials, KV, Durable Objects, routes, cron, or paid bindings.
+[vars]
+APP_ENV = "preview"
+QUOTE_BRIDGE_PREVIEW_MARKER = "carooch62-quote-bridge-preview-20261230-v1"

@@ -1,0 +1,82 @@
+name: Deploy isolated option bridge preview
+on:
+  push:
+    branches: [review/quote-bridge-hosted-preview-20261230]
+    paths:
+      - '.github/workflows/quote-bridge-preview.yml'
+      - 'quote-bridge-preview-*.js'
+      - 'tests/quote-bridge-preview.test.mjs'
+      - 'wrangler.quote-bridge-preview.toml'
+permissions:
+  contents: read
+concurrency:
+  group: isolated-option-bridge-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/review/quote-bridge-hosted-preview-20261230'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/data/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify synthetic-only entry point
+        run: node --test tests/quote-bridge-preview.test.mjs
+      - name: Protect existing Workers
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          const {CF_TOKEN, CF_ACCOUNT} = process.env;
+          if (!CF_TOKEN || !CF_ACCOUNT) throw Error('Deployment credentials unavailable');
+          const name = '0dte-alpaca-rh-preview-8c42e1';
+          const r = await fetch('https://api.cloudflare.com/client/v4/accounts/' +
+            encodeURIComponent(CF_ACCOUNT) + '/workers/scripts/' + name + '/settings',
+            {headers:{Authorization:'Bearer ' + CF_TOKEN}});
+          if (r.status === 404) console.log('Dedicated preview name is available.');
+          else if (r.ok) {
+            const marker = (await r.json()).result?.bindings?.find(b => b.name === 'QUOTE_BRIDGE_PREVIEW_MARKER');
+            if (marker?.type !== 'plain_text' || marker.text !== 'carooch62-quote-bridge-preview-20261230-v1')
+              throw Error('Refusing to overwrite an unrecognized Worker');
+            console.log('Dedicated preview marker verified.');
+          } else throw Error('Cannot verify preview ownership; HTTP ' + r.status);
+          NODE
+      - name: Deploy isolated synthetic Worker
+        run: npx --yes wrangler@4 deploy --config wrangler.quote-bridge-preview.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Verify hosted synthetic scenarios
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const base='https://0dte-alpaca-rh-preview-8c42e1.h69htk56cq.workers.dev';
+          let health;
+          for(let i=0;i<8;i++){
+            try{const r=await fetch(base+'/health',{cache:'no-store'});if(r.ok){health=await r.json();break;}}catch{}
+            await new Promise(resolve=>setTimeout(resolve,3000));
+          }
+          assert.equal(health?.synthetic,true);
+          assert.equal(health.live_connection,false);
+          assert.equal(health.provider_calls,0);
+          const expected={fresh:'SUGGESTION_FOR_REVIEW',missing_quote:'QUOTE_COVERAGE_INCOMPLETE',
+            stale_quote:'QUOTE_COVERAGE_INCOMPLETE',wrong_identity:'BROKER_UNAVAILABLE',
+            unqualified:'STOCK_NOT_QUALIFIED_OR_CURRENT',route_disabled:'ROUTE_DISABLED'};
+          for(const [scenario,status] of Object.entries(expected)){
+            const r=await fetch(base+'/check?scenario='+scenario,{method:'POST',
+              headers:{Origin:base,'X-Requested-With':'SyntheticPreview'}});
+            assert.equal(r.status,200);const data=await r.json();
+            assert.equal(data.status,status,scenario);assert.equal(data.provider_calls,0);
+            assert.equal(data.live_connection,false);
+          }
+          console.log('Hosted synthetic checks passed: '+base);
+          NODE
