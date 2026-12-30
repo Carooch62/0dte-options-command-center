@@ -56,7 +56,7 @@ try{
  // Exercise a real rendered shortlist, with all contract drawers still collapsed.
  await page.locator('#expiration').evaluate(select=>{select.value='today';select.dispatchEvent(new Event('input',{bubbles:true}));});
  const option={contract_id:'TEST261106C00011000',expiry:'2026-11-06',side:'call',strike:11,bid:.19,ask:.20,delta:.4,delta_verified:true,quote_valid:true,delta_ok:true,tight_spread:true,near_atm:true,expiry_verified:true,volume:100,spread:.01,spread_pct:5,distance_pct:1};
- scan={...base,scan_id:'with-contract',generated_at:'2026-11-02T14:50:00Z',candidates:[{...row('WATCH'),options:[option],eligible_contracts:[option]}]};
+ scan={...base,scan_id:'with-contract',generated_at:'2026-11-02T14:49:30Z',candidates:[{...row('WATCH'),options:[option],eligible_contracts:[option]}]};
  await page.locator('#check').click();
  const record=page.locator('#board .purchase-action').getByRole('button',{name:'I bought this contract · record fill',exact:true});await record.waitFor({state:'visible'});assert.equal(await page.locator('#board .clean-drawer').evaluate(el=>el.open),false);await record.click();
  assert.equal(await page.locator('#je').inputValue(),'0.2');assert.equal(await page.locator('#jtime').inputValue(),'');
