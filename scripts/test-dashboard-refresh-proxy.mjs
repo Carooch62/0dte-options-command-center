@@ -54,6 +54,7 @@ try{
   errors.push('Unexpected request: '+u.origin+p);return route.abort();
  });
  await page.goto(origin+'/dashboard_liquid.html');
+ await page.locator('#filterPanel > summary').click();
  await page.locator('#state').selectOption('ALL');
  await page.waitForFunction(()=>document.querySelector('#board')?.textContent.includes('SMOKEOLD'));
  assert(requests.length>0);
