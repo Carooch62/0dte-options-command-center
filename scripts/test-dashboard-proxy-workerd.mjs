@@ -1,5 +1,6 @@
-// Exercise the real Worker Request constructor at the deployed compatibility date.
-// The upstream is a fixture: this test never sends network requests.
+// Exercise the real Worker Request constructor in a pre-redirect-error runtime.
+// The pinned test binary supports through 2026-08-06; production uses 2026-09-28.
+// Both precede the 2026-12-22 default. The upstream is a fixture; no network calls.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Miniflare} from 'miniflare';
@@ -21,7 +22,7 @@ export default {
   });
  }
 };`;
-const mf=new Miniflare({modules:true,script,compatibilityDate:'2026-09-28',cf:false});
+const mf=new Miniflare({modules:true,script,compatibilityDate:'2026-08-06',cf:false});
 try{
  const ok=await mf.dispatchFetch('https://worker.test/data/market-dashboard-today.json');
  assert.equal(ok.status,200);
@@ -33,5 +34,5 @@ try{
  assert.equal(redirect.status,502);
  assert.equal(redirect.headers.get('Location'),null);
  assert.deepEqual(await redirect.json(),{error:'Dashboard data source redirected'});
- console.log('Worker proxy smoke passed at compatibility date 2026-09-28; redirects rejected.');
+ console.log('Worker proxy smoke passed in pre-redirect-error mode; redirects rejected.');
 }finally{await mf.dispose();}
