@@ -30,7 +30,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
+      - name: Determine private setup scope
+        id: private_setup
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          decision=$(bash scripts/private-setup-deploy-gate.sh "$GITHUB_EVENT_NAME" "${BEFORE_SHA:-}" "$GITHUB_SHA")
+          echo "configure=$decision" >> "$GITHUB_OUTPUT"
       - name: Configure registered Robinhood client and inspect private prerequisites
+        if: steps.private_setup.outputs.configure == 'true'
         run: node scripts/setup-robinhood-client.mjs
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
