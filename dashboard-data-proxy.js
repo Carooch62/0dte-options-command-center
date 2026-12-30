@@ -11,8 +11,14 @@ export async function serveDashboardData(request,{fetcher=fetch,now=Date.now}={}
  if(!['GET','HEAD'].includes(request.method))return fail(405,{error:'Read-only endpoint'});
  try{
   const upstream=await fetcher(`https://raw.githubusercontent.com/${repository}/main${path}?v=${now()}`,{
-   method:request.method,redirect:'error',cf:{cacheTtl:0},signal:AbortSignal.timeout(15000)
+   method:request.method,redirect:'manual',cf:{cacheTtl:0},signal:AbortSignal.timeout(15000)
   });
+  // Manual mode works on older Worker compatibility dates. Never relay a
+  // redirect or its Location header to the browser.
+  if(upstream.status>=300&&upstream.status<400){
+   try{await upstream.body?.cancel();}catch{}
+   return fail(502,{error:'Dashboard data source redirected'});
+  }
   return new Response(head?null:upstream.body,{status:upstream.status,headers});
  }catch{return fail(502,{error:'Dashboard data source unavailable'});}
 }

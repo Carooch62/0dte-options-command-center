@@ -13,15 +13,16 @@ const base=Date.now();
 let phase=0;
 const requests=[],errors=[];
 function snapshot(today){
- const s=structuredClone(fixture),newer=phase===1;
+ const s=structuredClone(fixture),newer=phase===2,rerun=phase===1;
  s.scan_id=newer?'smoke-new':'smoke-old';
- s.generated_at=new Date(base-(newer?30000:60000)).toISOString();
+ s.workflow_run_id=newer?'run-2':'run-1';
+ s.generated_at=new Date(base-(newer?10000:rerun?30000:60000)).toISOString();
  s.market_date=new Date(base).toISOString().slice(0,10);
  s.session_open_at=new Date(base-3600000).toISOString();
  s.session_close_at=new Date(base+3600000).toISOString();
  s.market_session='OPEN';
  for(const row of s.candidates)row.bar_end=new Date(base-120000).toISOString();
- s.candidates[0].ticker=newer?'SMOKENEW':'SMOKEOLD';
+ s.candidates[0].ticker=newer?'SMOKENEW':rerun?'SMOKERUN':'SMOKEOLD';
  s.candidates[0].execution_state='TRIGGERED';
  if(today)s.delivery_window='today';else delete s.delivery_window;
  return s;
@@ -60,6 +61,9 @@ try{
  assert(requests.length>0);
  phase=1;
  await page.locator('#check').click();
+ await page.waitForFunction(()=>document.querySelector('#board')?.textContent.includes('SMOKERUN'));
+ phase=2;
+ await page.locator('#check').click();
  await page.waitForFunction(()=>document.querySelector('#board')?.textContent.includes('SMOKENEW'));
  // Later expirations use the full snapshot through the same origin as well.
  await Promise.all([
@@ -68,7 +72,7 @@ try{
  ]);
  await page.waitForLoadState('networkidle');
  await page.waitForFunction(()=>document.querySelector('#board')?.textContent.includes('SMOKENEW'));
- phase=2;
+ phase=3;
  await page.locator('#check').click();
  await page.waitForFunction(()=>document.querySelector('#freshness')?.textContent.includes('Published scan is older'));
  assert((await page.locator('#board').textContent()).includes('SMOKENEW'));

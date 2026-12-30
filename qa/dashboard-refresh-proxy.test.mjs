@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {assertDashboardProgress,dashboardSnapshotBase,loadDashboardSnapshot} from '../dashboard-delivery.js';
+import {assertDashboardProgress,dashboardSnapshotBase,dashboardSnapshotKey,dashboardPlanCurrent,loadDashboardSnapshot} from '../dashboard-delivery.js';
 import {isDashboardDataPath,serveDashboardData} from '../dashboard-data-proxy.js';
 
 const origin='https://0dte-options-command-center.h69htk56cq.workers.dev';
@@ -29,7 +29,7 @@ test('proxy forwards only allowlisted public paths to the fixed upstream without
  assert.equal(calls[0].url,'https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/market-dashboard-today.json?v=123');
  assert.equal(calls[0].options.method,'GET');
  assert.equal(calls[0].options.cf.cacheTtl,0);
- assert.equal(calls[0].options.redirect,'error');
+ assert.equal(calls[0].options.redirect,'manual');
  assert.equal(calls[0].options.headers,undefined);
  assert.match(res.headers.get('Cache-Control'),/no-store/);
  assert.equal(res.headers.get('Content-Type'),'application/json');
@@ -72,15 +72,39 @@ test('same-origin delivery preserves complete snapshots and only falls back when
  assert.equal(count,1);
 });
 
-test('older or conflicting scans cannot replace a displayed snapshot; window changes remain valid',()=>{
- const a=snapshot('a',early),b=snapshot('b',late);
+test('newer reruns require the same workflow identity; stale or ambiguous publications fail closed',()=>{
+ const a={...snapshot('a',early),workflow_run_id:'run-1'},b={...snapshot('b',late),workflow_run_id:'run-2'};
+ const rerun={...a,generated_at:late};
  assert.doesNotThrow(()=>assertDashboardProgress(null,a));
  assert.doesNotThrow(()=>assertDashboardProgress(a,b));
- assert.doesNotThrow(()=>assertDashboardProgress(b,{...b,delivery_window:'today'}));
+ assert.doesNotThrow(()=>assertDashboardProgress(a,rerun));
+ assert.notEqual(dashboardSnapshotKey(a),dashboardSnapshotKey(rerun));
+ assert.doesNotThrow(()=>assertDashboardProgress(rerun,{...rerun,delivery_window:'today'}));
  assert.throws(()=>assertDashboardProgress(b,a),/older/);
- assert.throws(()=>assertDashboardProgress(b,snapshot('b',early)),/Conflicting/);
+ assert.throws(()=>assertDashboardProgress(rerun,a),/older/);
+ assert.throws(()=>assertDashboardProgress(a,{...rerun,workflow_run_id:'run-2'}),/Conflicting/);
+ assert.throws(()=>assertDashboardProgress({...a,workflow_run_id:null},{...rerun,workflow_run_id:null}),/Conflicting/);
  assert.throws(()=>assertDashboardProgress(b,snapshot('c',late)),/Conflicting/);
  assert.throws(()=>assertDashboardProgress(b,snapshot('c','not-a-date')),/Invalid/);
+});
+
+test('entry-plan confirmation is bound to the exact publication, including reruns',()=>{
+ const a={...snapshot('a',early),workflow_run_id:'run-1'},rerun={...a,generated_at:late};
+ const plan={scanId:a.scan_id,scanGeneratedAt:a.generated_at,checked:true};
+ assert.equal(dashboardPlanCurrent(plan,a),true);
+ assert.equal(dashboardPlanCurrent(plan,rerun),false);
+ assert.equal(dashboardPlanCurrent({scanId:'a',checked:true},a),false);
+ assert.equal(dashboardPlanCurrent(null,a),false);
+});
+
+test('redirects never escape the fixed public proxy',async()=>{
+ for(const status of [300,301,302,304,307,308]){
+  const res=await serveDashboardData(request('/data/market-dashboard.json'),{
+   fetcher:async(_,opts)=>{assert.equal(opts.redirect,'manual');return new Response(null,{status,headers:{Location:'https://example.com/private'}});}
+  });
+  assert.equal(res.status,502);assert.equal(res.headers.get('Location'),null);
+  assert.deepEqual(await res.json(),{error:'Dashboard data source redirected'});
+ }
 });
 
 test('both dashboard entry modules use the guarded same-origin path and Worker serves it',async()=>{

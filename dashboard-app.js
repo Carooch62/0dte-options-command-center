@@ -1,4 +1,4 @@
-import {loadDashboardSnapshot,dashboardSnapshotBase,assertDashboardProgress} from './dashboard-delivery.js?v=20261230-snapshot-proxy';
+import {loadDashboardSnapshot,dashboardSnapshotBase,dashboardSnapshotKey,dashboardPlanCurrent,assertDashboardProgress} from './dashboard-delivery.js?v=20261230-snapshot-proxy2';
 import {entryReadiness,trendSummary,matchesTrend,quoteKey,observePremiums,premiumChange,positionEstimate,reentryProblem,positionAlerts,validPlan} from './trade-review.js?v=20261002-trend-filters';
 import {signalChecklist,earlyWatchVisible} from './signal-checklist.js?v=20261008-rvol-v1';
 import {followExistingScan,refreshProgress,publishedReceipt,closedReceipt,refreshBlocksNewRequest,publicationCheckExpired,verifiedRefresh} from './refresh-progress.js?v=20261106-scan-handoff';
@@ -31,12 +31,12 @@ function trendContext(x){
 function stockLink(ticker){const url=robinhoodStockUrl(ticker);return url?`<a class="broker-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open ${esc(ticker)} in Robinhood ↗</a>`:'';}
 function tradeChecklist(x){
  const key=x.ticker+'|'+String(data?.generated_at||'').slice(0,10),plans=read('0dteEntryPlans',{}),p=plans[key]||{};
- return `<section class="entry-plan" data-plan-key="${esc(key)}"><b>Before opening a trade</b><p class="smallnote">${esc(x.expiration_window?'Later-expiry research only':entryReadiness(x,dataDownloadFailed?{...data,generated_at:null}:data))}<br>Setup qualified: ${x.setup_qualified===true?'Yes':x.setup_qualified===false?'No':'Unknown'} · chase ${esc(x.chase_risk||'UNKNOWN')}<br>Bar age ${value(minutes(x.bar_end),1)} min · invalidation ${money(x.invalidation_price)}<br>WATCH is not entry confirmation. Verify the current trigger, bid/ask and quote time.</p><details class="details" data-ticker="${esc(x.ticker)}" data-section="plan"><summary>My entry plan · saved on this device</summary><div class="plan-fields">${[['contract','Contract / expiration','text'],['entry','Intended premium ($/share)','number'],['maxLoss','Maximum planned loss ($)','number'],['exit','Exit / invalidation condition','text']].map(([field,label,type])=>`<label>${label}<input data-plan-field="${field}" type="${type}" ${type==='number'?'min="0" step="0.01"':''} value="${esc(p[field]||'')}"></label>`).join('')}</div><label><input type="checkbox" data-plan-field="checked" ${p.checked&&p.scanId===data?.scan_id?'checked':''}> I checked a fresh setup and current quote</label><p class="smallnote">A personal reminder, not scanner confirmation or an order. Planned loss is not a guaranteed stop; a long option can lose its full premium. Recheck after each new scan.</p><span class="plan-save-status" role="status"></span></details></section>`;
+ return `<section class="entry-plan" data-plan-key="${esc(key)}"><b>Before opening a trade</b><p class="smallnote">${esc(x.expiration_window?'Later-expiry research only':entryReadiness(x,dataDownloadFailed?{...data,generated_at:null}:data))}<br>Setup qualified: ${x.setup_qualified===true?'Yes':x.setup_qualified===false?'No':'Unknown'} · chase ${esc(x.chase_risk||'UNKNOWN')}<br>Bar age ${value(minutes(x.bar_end),1)} min · invalidation ${money(x.invalidation_price)}<br>WATCH is not entry confirmation. Verify the current trigger, bid/ask and quote time.</p><details class="details" data-ticker="${esc(x.ticker)}" data-section="plan"><summary>My entry plan · saved on this device</summary><div class="plan-fields">${[['contract','Contract / expiration','text'],['entry','Intended premium ($/share)','number'],['maxLoss','Maximum planned loss ($)','number'],['exit','Exit / invalidation condition','text']].map(([field,label,type])=>`<label>${label}<input data-plan-field="${field}" type="${type}" ${type==='number'?'min="0" step="0.01"':''} value="${esc(p[field]||'')}"></label>`).join('')}</div><label><input type="checkbox" data-plan-field="checked" ${p.checked&&dashboardPlanCurrent(p,data)?'checked':''}> I checked a fresh setup and current quote</label><p class="smallnote">A personal reminder, not scanner confirmation or an order. Planned loss is not a guaranteed stop; a long option can lose its full premium. Recheck after each new scan.</p><span class="plan-save-status" role="status"></span></details></section>`;
 }
 document.addEventListener('input',event=>{
  const input=event.target,field=input.dataset?.planField;if(!field)return;
  const box=input.closest('[data-plan-key]'),plans=read('0dteEntryPlans',{}),key=box.dataset.planKey;
- plans[key]={...plans[key],checked:plans[key]?.scanId===data?.scan_id&&!!plans[key]?.checked,[field]:input.type==='checkbox'?input.checked:input.value,scanId:data?.scan_id,updatedAt:new Date().toISOString()};
+ plans[key]={...plans[key],checked:dashboardPlanCurrent(plans[key],data)&&!!plans[key]?.checked,[field]:input.type==='checkbox'?input.checked:input.value,scanId:data?.scan_id,scanGeneratedAt:data?.generated_at,updatedAt:new Date().toISOString()};
  const saved=save('0dteEntryPlans',plans);box.querySelector('.plan-save-status').textContent=saved?'Saved on this device':'Could not save on this device';
 });
 function readinessPanel(x){
@@ -187,10 +187,10 @@ async function load(manual=false){
  if(loadPromise)return loadPromise;
  const requestedWindow=$('expiration').value;
  loadPromise=(async()=>{try{
-   const oldId=data?.scan_id,d=await loadDashboardSnapshot(SNAPSHOT_DATA,requestedWindow,url=>fetch(url,{cache:'no-store',signal:AbortSignal.timeout(20000)}));
+   const oldKey=dashboardSnapshotKey(data),d=await loadDashboardSnapshot(SNAPSHOT_DATA,requestedWindow,url=>fetch(url,{cache:'no-store',signal:AbortSignal.timeout(20000)}));
    assertDashboardProgress(data,d);
-   checkChanged=!!data&&(d.scan_id||d.generated_at)!==(data.scan_id||data.generated_at);lastChecked=new Date().toISOString();if(checkChanged)previous=data;data=d;dataDownloadFailed=false;premiumHistory=observePremiums(premiumHistory,d.candidates||[],d.generated_at);save('0dtePremiumHistory',premiumHistory);render();renderJournal();
-   reloadMessage=`${oldId===d.scan_id?'No newer scan has published.':'Displayed data updated.'} Latest snapshot: ${time(d.generated_at)}.`;
+   checkChanged=!!data&&dashboardSnapshotKey(d)!==oldKey;lastChecked=new Date().toISOString();if(checkChanged)previous=data;data=d;dataDownloadFailed=false;premiumHistory=observePremiums(premiumHistory,d.candidates||[],d.generated_at);save('0dtePremiumHistory',premiumHistory);render();renderJournal();
+   reloadMessage=`${oldKey===dashboardSnapshotKey(d)?'No newer scan has published.':'Displayed data updated.'} Latest snapshot: ${time(d.generated_at)}.`;
    const health=await json(DATA+'scan-health.json?v='+Date.now()).catch(()=>null);
    if(health)backendHealth=health;
    schedulerRun=(await json(API+'/health').catch(()=>null))?.latestRun||null;
