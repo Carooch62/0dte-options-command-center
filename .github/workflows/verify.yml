@@ -26,7 +26,7 @@ jobs:
           node-version: 22
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s tests -p 'test_*.py' -v
-      - run: node --test tests/*.test.mjs
+      - run: node --test tests/*.test.mjs qa/dashboard-refresh-proxy.test.mjs qa/deploy-private-setup-gate.test.mjs
       - run: |
           node --check dashboard-app.js
           node --check worker.js
