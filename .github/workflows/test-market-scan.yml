@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run_scan: ${{ steps.time.outputs.run_scan }}
+      window: ${{ steps.time.outputs.window }}
+      gate_date: ${{ steps.time.outputs.gate_date }}
     steps:
       - id: time
         env:
@@ -30,21 +32,33 @@ jobs:
         run: |
           local_clock="$(TZ=America/New_York date '+%u %H%M %FT%T%z')"
           read -r weekday hhmm started <<< "$local_clock"
-          run_scan=true
-          window=manual
-          if [[ "$EVENT_NAME" == schedule ]]; then
-            run_scan=false
-            window=unknown
+          run_scan=false
+          window=unknown
+          reason=not_scan_event
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            run_scan=true
+            window=manual
+            reason=manual_dispatch
+          elif [[ "$EVENT_NAME" == schedule ]]; then
+            reason=unknown_slot
             case "$SLOT" in
               '6 10 * * 1-5') window=1006-1009_ET ;;
               '11 10 * * 1-5') window=1011-1025_ET ;;
             esac
-            if [[ "$weekday" -le 5 && "$window" != unknown && 10#$hhmm -ge 10#${window:0:4} && 10#$hhmm -le 10#${window:5:4} ]]; then
-              run_scan=true
+            if [[ "$window" != unknown ]]; then
+              reason=outside_slot_window
+              if [[ "$weekday" -le 5 && 10#$hhmm -ge 10#${window:0:4} && 10#$hhmm -le 10#${window:5:4} ]]; then
+                run_scan=true
+                reason=within_slot_window
+              fi
             fi
           fi
-          echo "event=$EVENT_NAME gate_started=$started scheduled_window=$window run_scan=$run_scan" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "run_scan=$run_scan" >> "$GITHUB_OUTPUT"
+          echo "event=$EVENT_NAME gate_started=$started scheduled_window=$window run_scan=$run_scan reason=$reason" | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "run_scan=$run_scan"
+            echo "window=$window"
+            echo "gate_date=${started:0:10}"
+          } >> "$GITHUB_OUTPUT"
   scan:
     needs: gate
     if: needs.gate.outputs.run_scan == 'true'
@@ -80,19 +94,33 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_*.py' -q
           node --test tests/*.test.mjs
-      - name: Recheck baseline after setup
-        id: baseline
-        if: github.event_name == 'schedule' && github.event.schedule == '6 10 * * 1-5'
+      - name: Recheck scheduled slot after setup
+        id: schedule_recheck
+        if: github.event_name == 'schedule'
+        env:
+          WINDOW: ${{ needs.gate.outputs.window }}
+          GATE_DATE: ${{ needs.gate.outputs.gate_date }}
         run: |
-          clock="$(TZ=America/New_York date '+%u%H%M')"
-          if [[ "$clock" =~ ^[1-5]100[6-9]$ ]]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Late baseline skipped at $clock" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          local_clock="$(TZ=America/New_York date '+%u %H%M %FT%T%z')"
+          read -r weekday hhmm started <<< "$local_clock"
+          ready=false
+          reason=unknown_slot
+          case "$WINDOW" in
+            1006-1009_ET|1011-1025_ET)
+              reason=outside_slot_window
+              if [[ "${started:0:10}" != "$GATE_DATE" ]]; then
+                reason=gate_date_changed
+              elif [[ "$weekday" -le 5 && 10#$hhmm -ge 10#${WINDOW:0:4} && 10#$hhmm -le 10#${WINDOW:5:4} ]]; then
+                ready=true
+                reason=within_slot_window
+              fi
+              ;;
+          esac
+          echo "post_setup=$started scheduled_window=$WINDOW ready=$ready reason=$reason" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
       - name: Run test branch scanner
         id: pipeline
-        if: github.event_name != 'schedule' || github.event.schedule != '6 10 * * 1-5' || steps.baseline.outputs.ready == 'true'
+        if: github.event_name == 'workflow_dispatch' || steps.schedule_recheck.outputs.ready == 'true'
         run: python pipeline.py
       - name: Prepare test dashboard data
         if: steps.pipeline.outcome == 'success'
@@ -102,7 +130,7 @@ jobs:
           node scripts/write-recovery-batches.mjs
           python ml_readiness.py > data/ml-readiness.json
       - name: Publish only to test branch
-        if: always() && !cancelled() && (github.event_name != 'schedule' || github.event.schedule != '6 10 * * 1-5' || steps.pipeline.outcome == 'success')
+        if: always() && !cancelled() && (steps.pipeline.outcome == 'success' || steps.pipeline.outcome == 'failure') && (github.event_name != 'schedule' || github.event.schedule != '6 10 * * 1-5' || steps.pipeline.outcome == 'success')
         run: |
           git config user.name '0DTE Test Scanner'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
