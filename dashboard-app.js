@@ -1,4 +1,4 @@
-import {loadDashboardSnapshot} from './dashboard-delivery.js';
+import {loadDashboardSnapshot,dashboardSnapshotBase,assertDashboardProgress} from './dashboard-delivery.js?v=20261230-snapshot-proxy';
 import {entryReadiness,trendSummary,matchesTrend,quoteKey,observePremiums,premiumChange,positionEstimate,reentryProblem,positionAlerts,validPlan} from './trade-review.js?v=20261002-trend-filters';
 import {signalChecklist,earlyWatchVisible} from './signal-checklist.js?v=20261008-rvol-v1';
 import {followExistingScan,refreshProgress,publishedReceipt,closedReceipt,refreshBlocksNewRequest,publicationCheckExpired,verifiedRefresh} from './refresh-progress.js?v=20261106-scan-handoff';
@@ -6,6 +6,7 @@ import {thetaDecayPct,expirationView,finite,minutes,snapshotUsable,dataStatus,re
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const API='https://0dte-options-command-center.h69htk56cq.workers.dev';
 const DATA=location.hostname==='localhost'||location.hostname==='127.0.0.1'?'./data/':'https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/';
+const SNAPSHOT_DATA=dashboardSnapshotBase(location);
 let lastChecked=null,checkChanged=false;
 let data=null,previous=null,auto=true,timer,loadPromise=null,active=null,polling=false,dataDownloadFailed=false,lastRefresh=null,backendHealth=null,reloadMessage='',schedulerRun=null;
 function read(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}}
@@ -186,7 +187,8 @@ async function load(manual=false){
  if(loadPromise)return loadPromise;
  const requestedWindow=$('expiration').value;
  loadPromise=(async()=>{try{
-   const oldId=data?.scan_id,d=await loadDashboardSnapshot(DATA,requestedWindow,url=>fetch(url,{cache:'no-store',signal:AbortSignal.timeout(20000)}));
+   const oldId=data?.scan_id,d=await loadDashboardSnapshot(SNAPSHOT_DATA,requestedWindow,url=>fetch(url,{cache:'no-store',signal:AbortSignal.timeout(20000)}));
+   assertDashboardProgress(data,d);
    checkChanged=!!data&&(d.scan_id||d.generated_at)!==(data.scan_id||data.generated_at);lastChecked=new Date().toISOString();if(checkChanged)previous=data;data=d;dataDownloadFailed=false;premiumHistory=observePremiums(premiumHistory,d.candidates||[],d.generated_at);save('0dtePremiumHistory',premiumHistory);render();renderJournal();
    reloadMessage=`${oldId===d.scan_id?'No newer scan has published.':'Displayed data updated.'} Latest snapshot: ${time(d.generated_at)}.`;
    const health=await json(DATA+'scan-health.json?v='+Date.now()).catch(()=>null);
