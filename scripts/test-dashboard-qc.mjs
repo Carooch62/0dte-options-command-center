@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright');
-const allowed=new Set(['dashboard_glass.html','dashboard-app.js','dashboard-logic.js','dashboard-delivery.js','dashboard-mobile.css','connection-ui.css','trade-review.js','signal-checklist.js','refresh-progress.js','brokerage.html','dashboard-broker.js','dashboard-broker-logic.js','brokerage-history.js','execution-evidence.js','robinhood-review.js','robinhood-panel.js','robinhood-connect.js','server-evidence-link.js','private-request.js','dashboard_liquid.html','dashboard-clean-app.js','coverage-report.js','production-option-suggestions.js','trade-exit-assistant.js','exit-benchmarks.js','contract-watch.js']);
+const allowed=new Set(['dashboard_glass.html','dashboard-app.js','dashboard-logic.js','dashboard-delivery.js','dashboard-mobile.css','connection-ui.css','trade-review.js','signal-checklist.js','refresh-progress.js','brokerage.html','dashboard-broker.js','dashboard-broker-logic.js','brokerage-history.js','execution-evidence.js','robinhood-review.js','robinhood-panel.js','robinhood-connect.js','server-evidence-link.js','private-request.js','dashboard_liquid.html','dashboard-clean-app.js','private-indicative-panel.js','production-verified-panel.js','coverage-report.js','production-option-suggestions.js','trade-exit-assistant.js','exit-benchmarks.js','contract-watch.js']);
 const server=createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,'http://localhost').pathname.slice(1);
