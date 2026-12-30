@@ -1,0 +1,28 @@
+name: Upload synthetic quote preview
+on:
+  push:
+    branches: [review/quote-synthetic-preview-20261230]
+    paths:
+      - '.github/workflows/quote-synthetic-preview.yml'
+      - 'quote-preview-*.js'
+      - 'tests/quote-preview-demo.test.mjs'
+      - 'wrangler.quote-preview.toml'
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/review/quote-synthetic-preview-20261230'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test synthetic-only entry point
+        run: node --test tests/quote-preview-demo.test.mjs
+      - name: Upload isolated version without changing traffic
+        run: npx --yes wrangler@4 versions upload --config wrangler.quote-preview.toml --preview-alias quote-synthetic-20261230
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
