@@ -29,3 +29,12 @@ export default {
     return new Response(html, {headers});
   }
 };
+
+// Cloudflare requires the existing test Worker's Durable Object class names
+// in every uploaded version. This preview has no bindings and cannot use them.
+class DisabledPreviewObject {
+  async fetch() { return new Response('Disabled in synthetic preview', {status: 503}); }
+}
+export class ScanCoordinator extends DisabledPreviewObject {}
+export class RobinhoodCoordinator extends DisabledPreviewObject {}
+export class PositionExitMonitor extends DisabledPreviewObject {}

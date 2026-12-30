@@ -49,3 +49,11 @@ test('synthetic scenarios never call a network provider', async () => {
     for (const scenario of SCENARIOS) await runQuotePreview(scenario);
   } finally { globalThis.fetch = original; }
 });
+
+test('existing Durable Object exports are inert in the preview', async () => {
+  const classes = await import('../quote-preview-worker.js');
+  for (const name of ['ScanCoordinator','RobinhoodCoordinator','PositionExitMonitor']) {
+    const response = await new classes[name]().fetch();
+    assert.equal(response.status, 503);
+  }
+});
