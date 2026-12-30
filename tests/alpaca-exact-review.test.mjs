@@ -710,3 +710,48 @@ test('CLI sample remains single-observation even when a larger cap is supplied',
  await assert.rejects(runImportCommand(['check','--max-contracts=2'],raw,start+15500),/complete pool/);
  assert.equal((await runImportCommand(['pack','private.json'],raw,start+17000)).count,1);
 });
+
+import {pinPool,preparePoolDisplay} from '../alpaca-pool-display.js';
+import {assembleDirectPoolPack,directResolveRequest,directQuoteRequest} from '../direct-pool-bridge.js';
+test('direct bridge gives the same isolated rank as approved observations-only input',()=>{
+ const b={...batch,scan_revision:revision,session_open_at:packet.health.session_open_at,session_close_at:packet.health.session_close_at};
+ const pin=pinPool({batch:b,stock:eligible,discovery:full,symbol:'FIX',mode:'week',range:{ask_min:.10,ask_max:.30},build:'c'.repeat(40)},start+10000);
+ const one=observation(101),two=observation(102);one.quote.delta=.33;
+ const rows=[one,two],expected=directResolveRequest(pin,start+10000);
+ const resolution={ok:true,source:'Robinhood MCP metadata',resolved_at:at(11000),results:rows.map((o,i)=>({contract:expected.contracts[i],status:'EXACT_METADATA_MATCH',instrument:o.instrument}))};
+ assert.deepEqual(directQuoteRequest(pin,resolution,start+11000).instrument_ids,rows.map(o=>o.instrument.id));
+ const payload={ok:true,source:'Robinhood MCP',received_at:at(12000),missing:[],observations:rows.map(o=>({quote:o.quote}))};
+ const p=assembleDirectPoolPack(pin,resolution,payload,start+14000);
+ const direct=preparePoolDisplay(pin,p,start+13000,start+14000);
+ const manual=preparePoolDisplay(pin,pack(...rows),start+13000,start+14000);
+ assert.equal(direct.status,'DISPLAY');assert.equal(direct.label,manual.label);
+ assert.deepEqual(direct.payload.display.contract,manual.payload.display.contract);
+ assert.match(direct.label,/rank 1.*FIX.*102 call/);
+});
+
+import {collectDirectPool} from '../direct-pool-transport.js';
+import {bindDirectMetadata} from '../direct-alpaca-metadata.js';
+test('guarded no-file transport reaches the real renderer once, or stays inactive',async()=>{
+ const b={...batch,scan_revision:revision,session_open_at:packet.health.session_open_at,session_close_at:packet.health.session_close_at};
+ const direct=bindDirectMetadata({status:'DISCOVERY_COMPLETE',source:'alpaca_contracts',complete:true,identified:2,contracts:full.contracts},
+  {batch:b,stock:eligible,row:eligible.candidates[0],sourceCommit:full.scan.source_commit,ticker:'FIX',mode:'week',receivedAt:start+7000});
+ const context={batch:b,stock:eligible,discovery:direct,symbol:'FIX',mode:'week',range:{ask_min:.10,ask_max:.30},build:'c'.repeat(40)};
+ assert.throws(()=>pinPool({...context,discovery:JSON.parse(JSON.stringify(direct))},start+10000),/INVALID_DISCOVERY/);
+ const pin=pinPool(context,start+10000);
+ const rows=[observation(101),observation(102)];rows[0].quote.delta=.33;
+ let now=start+10000,calls=[];
+ const env={enabled:false,current:p=>p===pin,now:()=>now,request:async(path,body)=>{
+  calls.push(path);
+  if(path.endsWith('/direct-resolve')){
+   now=start+11000;
+   return {ok:true,source:'Robinhood MCP metadata',resolved_at:at(11000),results:rows.map((o,i)=>({contract:body.contracts[i],status:'EXACT_METADATA_MATCH',instrument:o.instrument}))};
+  }
+  assert.deepEqual(body.instrument_ids,rows.map(o=>o.instrument.id));
+  now=start+14000;
+  return {ok:true,source:'Robinhood MCP',received_at:at(12000),missing:[],observations:rows.map(o=>({quote:o.quote}))};
+ }};
+ assert.equal((await collectDirectPool(pin,env)).status,'DIRECT_ROUTE_DISABLED');assert.deepEqual(calls,[]);
+ const result=await collectDirectPool(pin,{...env,enabled:true});
+ assert.equal(result.status,'DISPLAY');assert.match(result.label,/rank 1.*FIX.*102 call/);
+ assert.deepEqual(calls,['/private/plaid/robinhood/direct-resolve','/private/plaid/robinhood/direct-quotes']);
+});
