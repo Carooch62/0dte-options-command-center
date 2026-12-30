@@ -1,3 +1,4 @@
+import {mountProductionVerifiedPanel} from './production-verified-panel.js';
 import {mountIndicativeEstimatePanel} from './private-indicative-panel.js';
 import {publicOptionSuggestions,topContractReview} from './production-option-suggestions.js?v=20261208-3';
 import {coverageReport,emptyBoardMessage} from './coverage-report.js?v=20261217-incomplete-coverage';
@@ -252,12 +253,16 @@ function applyFilters(){
  persistFilters();render();
  if(needsFullSnapshot())void load();
 }
-let privateEstimatePanel=null;
+let privateEstimatePanel=null,productionVerifiedPanel=null;
 function render(){if(!data)return;
  if(!privateEstimatePanel)privateEstimatePanel=mountIndicativeEstimatePanel($('board'),()=>({
   data,failed:dataDownloadFailed,mode:$('expiration').value,min:Number($('askMin').value),max:Number($('askMax').value),theta:$('thetaMax').value
  }));
  privateEstimatePanel.update();
+ if(!productionVerifiedPanel)productionVerifiedPanel=mountProductionVerifiedPanel($('board'),()=>({
+  data,failed:dataDownloadFailed,mode:$('expiration').value,min:Number($('askMin').value),max:Number($('askMax').value),theta:$('thetaMax').value
+ }));
+ productionVerifiedPanel.update();
  renderContractWatches();
  if(typeof renderLaterExpiryShadow==='function')renderLaterExpiryShadow();
  const anchor=boardAnchor();

@@ -327,3 +327,16 @@ export async function persistQuoteEvidence(env,observations,context){
  return ownerRequest(env,'/evidence-write',{observations,context});
 }
 
+
+
+// Internal, owner-initiated suggestion route only. Never called by a timer.
+// A separate written hosted-use authorization is required; the flag is not
+// itself proof of consent and must not be enabled merely because OAuth works.
+export async function openAuthorizedSuggestionBroker(env) {
+ if(env.APP_ENV==='preview'||env.PRODUCTION_SUGGESTION_ROUTE_ENABLED!=='true'||
+    env.ROBINHOOD_HOSTED_QUOTES_APPROVED!=='true'||!configured(env))throw Error('Hosted use not approved');
+ const saved=await connection(env);
+ if(!saved||!Number.isFinite(saved.expires_at)||saved.expires_at<=Date.now()+120000)
+  throw Error('Authorization required');
+ return marketClient(saved.access_token,['get_option_chains','get_option_instruments','get_option_quotes'],saved.expires_at);
+}

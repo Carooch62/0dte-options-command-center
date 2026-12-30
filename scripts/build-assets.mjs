@@ -13,6 +13,7 @@ const assets = [
   "dashboard_liquid.html",
   "dashboard-clean-app.js",
   "private-indicative-panel.js",
+  "production-verified-panel.js",
   "production-option-suggestions.js",
   "trade-exit-assistant.js",
   "exit-benchmarks.js",
