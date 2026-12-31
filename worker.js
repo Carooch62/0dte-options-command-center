@@ -1,4 +1,6 @@
 import {handleProductionPilot,productionPilotConfiguration} from './production-pilot-route.js';
+import {handleSpyQuoteSmoke} from './spy-quote-smoke.js';
+import {SPY_SMOKE} from './spy-quote-smoke-config.js';
 import {PILOT,pilotOpen} from './production-pilot-window.js';
 import {PRODUCTION_PILOT_PATH,productionPilotPreflight} from './production-pilot-gate.js';
 import {isDashboardDataPath,serveDashboardData} from './dashboard-data-proxy.js';
@@ -163,6 +165,7 @@ export default {
       if(url.pathname.startsWith('/private/')||url.pathname==='/refresh')return response({ok:false,error:'Private connections and scan requests are disabled in branch previews.'},403,request);
       if(url.pathname==='/health')return response({ok:true,environment:'preview',private_connections:false,scan_requests:false},200,request);
     }
+    if(url.pathname===SPY_SMOKE.path)return handleSpyQuoteSmoke(request,env);
     if(url.pathname===ROUTE_DIAGNOSTIC_PATH)return routeDiagnostic(request,env);
     if(url.pathname===PRODUCTION_PILOT_PATH)return handleProductionPilot(request,env);
     if(url.pathname==='/private/plaid/indicative-estimates')return handleIndicativeEstimates(request,env);
