@@ -1,4 +1,5 @@
-import {handleProductionPilot} from './production-pilot-route.js';
+import {handleProductionPilot,productionPilotConfiguration} from './production-pilot-route.js';
+import {PILOT,pilotOpen} from './production-pilot-window.js';
 import {isDashboardDataPath,serveDashboardData} from './dashboard-data-proxy.js';
 import {handleIndicativeEstimates} from './private-indicative-estimates.js';
 import {blockingScanRun} from './scan-queue.js';
@@ -26,7 +27,7 @@ export async function runCoordinatedQuotePilot(env){
 // Owner-only, read-only route probe. Never touches brokerage credentials or quotes.
 const ROUTE_DIAGNOSTIC_PATH='/private/plaid/robinhood/route-diagnostic';
 const ROUTE_DIAGNOSTIC_ORIGIN='https://0dte-options-command-center.h69htk56cq.workers.dev';
-const ROUTE_DIAGNOSTIC_REVISION='rh-route-diagnostic-20261231-v1';
+const ROUTE_DIAGNOSTIC_REVISION='rh-route-diagnostic-20261231-v2';
 async function routeDiagnostic(request,env){
   const url=new URL(request.url);
   const headers={'Cache-Control':'private, no-store','X-Route-Revision':ROUTE_DIAGNOSTIC_REVISION,
@@ -37,7 +38,10 @@ async function routeDiagnostic(request,env){
   let owner=false;
   try{owner=await verifyAccess(request,env)===true;}catch{}
   if(!owner)return Response.json({ok:false,status:'PRIVATE_SIGN_IN_REQUIRED'},{status:401,headers});
-  return Response.json({ok:true,route_revision:ROUTE_DIAGNOSTIC_REVISION},{headers});
+  const configuration=productionPilotConfiguration(env);
+  return Response.json({ok:true,route_revision:ROUTE_DIAGNOSTIC_REVISION,
+    pilot:{enabled:PILOT.enabled===true,window_open:pilotOpen(),configuration_ready:configuration.ready,
+      missing_configuration:configuration.missing}},{headers});
 }
 const REPO = 'Carooch62/0dte-options-command-center';
 const WORKFLOW = 'market-scan.yml';
