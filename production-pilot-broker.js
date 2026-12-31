@@ -82,16 +82,26 @@ export async function resolvePilotContracts(contracts,call,now=Date.now){
  for(const c of contracts){
   if(!chains.has(c.ticker)){
    const d=await call('get_option_chains',{underlying_symbol:c.ticker});
-   if(!Array.isArray(d?.chains)||d.chains.length>8||d.next||d.chains.some(x=>!uuid.test(x?.id)||!Array.isArray(x.expiration_dates)))throw Error('Incomplete chains');
-   chains.set(c.ticker,d.chains);
+   // get_option_chains documents a full chain list (no pagination). Require
+   // standard equity chain metadata, including no cash component, before use.
+   if(!Array.isArray(d?.chains)||d.chains.length>8||d.next||d.chains.some(x=>
+      !uuid.test(x?.id)||x.symbol!==c.ticker||!Array.isArray(x.expiration_dates)||
+      typeof x.can_open_position!=='boolean'||!Object.hasOwn(x,'cash_component')||
+      !Array.isArray(x.underlying_instruments)||!Number.isFinite(num(x.trade_value_multiplier))))throw Error('Incomplete chains');
+   const standard=d.chains.filter(x=>x.can_open_position&&x.cash_component===null&&
+    num(x.trade_value_multiplier)===100&&x.underlying_instruments.length===1&&
+    x.underlying_instruments[0]?.symbol===c.ticker);
+   chains.set(c.ticker,standard);
   }
   const matches=new Map();
   for(const chain of chains.get(c.ticker).filter(x=>x.expiration_dates.includes(c.expiry))){
    let cursor=null;const seen=new Set();let pages=0;
    do{
     const d=await call('get_option_instruments',{chain_id:chain.id,expiration_dates:c.expiry,strike_price:String(c.strike),type:c.side,state:'active',...(cursor?{cursor}:{})});
-    if(!Array.isArray(d?.instruments)||d.instruments.length>100||!Object.hasOwn(d,'next')||
-       !(d.next===null||typeof d.next==='string'&&d.next.length))throw Error('Incomplete instrument page');
+    // The provider schema makes next optional and documents empty as the last
+    // page. Reject non-string cursors; follow every nonempty cursor verbatim.
+    if(!Array.isArray(d?.instruments)||d.instruments.length>100||
+       !(d.next==null||typeof d.next==='string'))throw Error('Incomplete instrument page');
     for(const i of d.instruments){
      if(i?.chain_id!==chain.id||i.chain_symbol!==c.ticker||i.expiration_date!==c.expiry||
         i.type!==c.side||num(i.strike_price)!==num(c.strike)||!uuid.test(i.id)||i.underlying_type!=='equity'||
@@ -103,7 +113,7 @@ export async function resolvePilotContracts(contracts,call,now=Date.now){
      if(matches.has(i.id)&&JSON.stringify(matches.get(i.id))!==JSON.stringify(safe))throw Error('Conflicting instrument');
      matches.set(i.id,safe);
     }
-    cursor=d.next;if(cursor!==null&&(seen.has(cursor)||++pages>=5))throw Error('Incomplete instrument pagination');
+    cursor=d.next||null;if(cursor!==null&&(seen.has(cursor)||++pages>=5))throw Error('Incomplete instrument pagination');
     if(cursor)seen.add(cursor);
    }while(cursor!==null);
   }

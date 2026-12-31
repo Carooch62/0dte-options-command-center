@@ -128,6 +128,10 @@ export async function prepareProductionSuggestion(raw,env={}) {
  const result=evaluateProductionSuggestion({snapshot,ticker:input.ticker,mode:input.mode,range:input.range,theta:input.theta,
   discovery:{...discovery,scan_id:input.scan_id,generated_at:input.generated_at,ticker:input.ticker,
    direction:row.direction,mode:input.mode,discovered_at:discoveredAt},pack},checked);
+ // A complete, valid book can prove transport even if no contract passes
+ // the user's price/Greeks filters. It is not strategy or performance credit.
+ if(result.status==='NO_CONTRACT_PASSED'&&Number.isInteger(result.checked)&&result.checked===discovery.contracts.length)
+  return {status:'TECHNICAL_PASS_NO_FILTER_MATCH',suggestion:null,checked:result.checked};
  if(result.status!=='SUGGESTION_FOR_REVIEW')return fail(result.status);
  if(checked>result.valid_until)return fail('QUOTE_COVERAGE_INCOMPLETE');
  // Return only the evaluated leader, never the full provider payload or account data.

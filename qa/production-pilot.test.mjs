@@ -29,7 +29,7 @@ function fixture(){
  const calls=[];let snapshot=structuredClone(scan),claimed=false;
  const broker=async(name,args)=>{
   calls.push(name);
-  if(name==='get_option_chains')return {chains:[{id:chain,expiration_dates:['2026-12-31']}]};
+  if(name==='get_option_chains')return {chains:[{id:chain,symbol:'AMD',expiration_dates:['2026-12-31'],can_open_position:true,cash_component:null,trade_value_multiplier:'100',underlying_instruments:[{symbol:'AMD'}]}]};
   if(name==='get_option_instruments')return {instruments:[instrument(Number(args.strike_price))],next:null};
   if(name==='get_option_quotes')return {results:args.instrument_ids.map(id=>({quote:{instrument_id:id,
    bid_price:.49,ask_price:.5,bid_size:10,ask_size:12,delta:.4,theta:-.02,volume:100,updated_at:'2026-12-31T15:46:50Z'}}))};
@@ -67,7 +67,7 @@ test('incomplete pages, nonstandard identities, missing quotes and expiry fail c
   f.env.openBroker=async()=>{const call=await base();return async(n,a)=>{
    const r=await call(n,a);
    if(n==='get_option_instruments'){
-    if(change==='cursor')delete r.next;
+    if(change==='cursor')r.next={invalid:true};
     if(change==='adjusted')r.instruments[0].adjusted=true;
     if(change==='underlying')r.instruments[0].underlying_type='unknown';
     if(change==='deadline')time=now+76000;
@@ -142,10 +142,10 @@ test('Durable Object claim is atomic, consumed once, and credential reads never 
   assert.equal(writes.length,before);assert(writes.every(k=>k.startsWith('production-pilot-consumed:')));
  }finally{Date.now=real;}
 });
-test('missing or ambiguous provider pagination cannot be treated as complete',async()=>{
+test('invalid or repeated provider pagination cannot be treated as complete',async()=>{
  const c={ticker:'AMD',expiry:'2026-12-31',side:'call',strike:99,occ_symbol:occ(99)};
- const call=async(name)=>name==='get_option_chains'?{chains:[{id:chain,expiration_dates:['2026-12-31']}]}:
-  {instruments:[instrument(99)]};
+ const call=async(name)=>name==='get_option_chains'?{chains:[{id:chain,symbol:'AMD',expiration_dates:['2026-12-31'],can_open_position:true,cash_component:null,trade_value_multiplier:'100',underlying_instruments:[{symbol:'AMD'}]}]}:
+  {instruments:[instrument(99)],next:{invalid:true}};
  await assert.rejects(resolvePilotContracts([c],call,clock),/Incomplete instrument page/);
 });
 
@@ -166,7 +166,7 @@ test('private POST returns only pilot status and cannot claim a second cohort',a
  const post=()=>new Request(url,{method:'POST',headers:{Origin:new URL(url).origin,'Content-Type':'application/json','X-Requested-With':'ProductionPilot'},
   body:JSON.stringify({scan_id:input.scan_id,generated_at:input.generated_at,ticker:input.ticker,mode:input.mode})});
  const first=await (await handleProductionPilot(post(),env,deps)).json();
- assert.equal(first.status,'PILOT_PASS');assert.equal(first.checked,2);
+ assert.equal(first.status,'TECHNICAL_PASS_WITH_FILTER_MATCH');assert.equal(first.checked,2);
  assert(!JSON.stringify(first).includes('bid'));assert(!JSON.stringify(first).includes('suggestion'));
  const count=requests.filter(x=>x[0].startsWith('https://paper-api.alpaca.markets/')).length;
  const second=await (await handleProductionPilot(post(),env,deps)).json();
@@ -198,4 +198,33 @@ test('read-only credential path does not refresh or migrate an expired credentia
   const expired=await obj.fetch(new Request('https://credentials/pilot-read-token',{method:'POST'}));
   assert.equal(expired.status,503);assert.deepEqual(writes,[]);
  }finally{Date.now=real;globalThis.fetch=originalFetch;}
+});
+
+test('documented empty cursor and standard chain metadata are required',async()=>{
+ const c={ticker:'AMD',expiry:'2026-12-31',side:'call',strike:99,occ_symbol:occ(99)};
+ const standard={id:chain,symbol:'AMD',expiration_dates:['2026-12-31'],can_open_position:true,cash_component:null,
+  trade_value_multiplier:'100',underlying_instruments:[{symbol:'AMD'}]};
+ for(const terminal of [undefined,null,'']){
+  const call=async n=>n==='get_option_chains'?{chains:[standard]}:
+   {instruments:[instrument(99)],...(terminal===undefined?{}:{next:terminal})};
+  assert.equal((await resolvePilotContracts([c],call,clock))[0].instrument.id,id1);
+ }
+ for(const change of [{cash_component:'10'},{trade_value_multiplier:'10'},
+  {underlying_instruments:[{symbol:'OTHER'}]},{symbol:'AMD1'},{can_open_position:false}]){
+  let instrumentCalls=0;const call=async n=>{
+   if(n==='get_option_chains')return {chains:[{...standard,...change}]};
+   instrumentCalls++;return {instruments:[instrument(99)],next:null};
+  };
+  await assert.rejects(resolvePilotContracts([c],call,clock));assert.equal(instrumentCalls,0);
+ }
+});
+test('complete fresh books without a filter match are technical evidence only',async()=>{
+ const f=fixture(),open=f.env.openBroker;
+ f.env.openBroker=async()=>{const call=await open();return async(n,a)=>{
+  const r=await call(n,a);
+  if(n==='get_option_quotes')for(const x of r.results){x.quote.bid_price=1.99;x.quote.ask_price=2;}
+  return r;
+ };};
+ const r=await prepareProductionSuggestion(input,f.env);
+ assert.equal(r.status,'TECHNICAL_PASS_NO_FILTER_MATCH');assert.equal(r.checked,2);assert.equal(r.suggestion,null);
 });

@@ -79,7 +79,7 @@ export async function handleProductionPilot(request,env,{now=Date.now,fetcher=fe
   openBroker:deadline=>openBroker(env,deadline,now,fetcher)
  });
  // Do not persist or return provider quotes or a trade suggestion.
- return json({status:result.status==='SUGGESTION_FOR_REVIEW'?'PILOT_PASS':result.status,
+ return json({status:result.status==='SUGGESTION_FOR_REVIEW'?'TECHNICAL_PASS_WITH_FILTER_MATCH':result.status,
   ...(Number.isInteger(result.checked)?{checked:result.checked}:{}),
   ...(Number.isInteger(result.matching)?{matching:result.matching}:{})});
 }
