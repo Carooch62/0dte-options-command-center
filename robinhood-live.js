@@ -2,6 +2,7 @@
 import {evidenceRecords,mergeEvidence} from './private-evidence.js';
 import {contractRequest,resolveContracts,readSnapshot} from './private-candidates.js';
 import {PILOT,pilotOpen} from './production-pilot-window.js';
+import {SPY_SMOKE,spySmokeDeadline} from './spy-quote-smoke-config.js';
 import {verifyAccess} from './plaid-sync.js';
 import {quoteRequestTiming} from './quote-timing.js';
 import {runWatchQuotePilot} from './watch-quote-pilot.js';
@@ -66,14 +67,24 @@ export class RobinhoodCoordinator {
   return this.state.blockConcurrencyWhile(async()=>{
   const path=new URL(request.url).pathname;
   // These internal pilot paths never migrate, refresh, or write credentials.
-  if(path==='/pilot-read-token'){
-   if(request.method!=='POST'||!pilotOpen()||this.env.ROBINHOOD_REDIRECT_URI!==PILOT.callback)return new Response(null,{status:403});
+  if(path==='/pilot-read-token'||path==='/spy-smoke-read-token'){
+   const smoke=path==='/spy-smoke-read-token';
+   if(request.method!=='POST'||(smoke?!spySmokeDeadline():!pilotOpen())||this.env.ROBINHOOD_REDIRECT_URI!==(smoke?SPY_SMOKE.callback:PILOT.callback))return new Response(null,{status:403});
    const stored=await this.state.storage.get('credential');
    if(!stored?.sealed||stored.refresh_uncertain||stored.retry_after>Date.now())return new Response(null,{status:503});
    let saved;try{saved=await unseal(stored.sealed,this.env);}catch{return new Response(null,{status:503});}
    if(typeof saved?.access_token!=='string'||!Number.isFinite(saved.expires_at)||saved.expires_at<=Date.now()+120000)
     return new Response(null,{status:503});
    return Response.json({access_token:saved.access_token,expires_at:saved.expires_at},{headers:{'Cache-Control':'no-store'}});
+  }
+  if(path==='/spy-smoke-claim'){
+   if(request.method!=='POST'||!spySmokeDeadline()||this.env.ROBINHOOD_REDIRECT_URI!==SPY_SMOKE.callback)return new Response(null,{status:403});
+   let body;try{body=await request.json();}catch{return new Response(null,{status:400});}
+   if(body?.id!==SPY_SMOKE.id)return new Response(null,{status:403});
+   const key='spy-smoke-consumed:'+SPY_SMOKE.id;
+   if(await this.state.storage.get(key))return Response.json({claimed:false});
+   await this.state.storage.put(key,{consumed_at:Date.now()});
+   return Response.json({claimed:true});
   }
   if(path==='/production-pilot-claim'){
    if(request.method!=='POST'||!pilotOpen()||this.env.ROBINHOOD_REDIRECT_URI!==PILOT.callback)return new Response(null,{status:403});

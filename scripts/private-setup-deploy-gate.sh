@@ -28,6 +28,20 @@ if git diff --quiet "$before" "$after" -- \
     echo false; exit 0
   fi
 fi
+# The reviewed owner-only SPY smoke adds only a non-refreshing credential
+# read and an atomic one-shot claim. Do not reprovision credentials for this
+# exact reviewed blob transition (or its rollback). Other changes still
+# require the normal setup path.
+if git diff --quiet "$before" "$after" -- \
+  scripts/setup-robinhood-client.mjs scripts/worker-setup-readiness.mjs plaid-sync.js wrangler.toml; then
+  old_blob=$(git rev-parse "$before:robinhood-live.js" 2>/dev/null || true)
+  new_blob=$(git rev-parse "$after:robinhood-live.js" 2>/dev/null || true)
+  if [[ ( "$old_blob" == "e2bb4f40422386d8af60995da701ef2ace8866a8" && "$new_blob" == "5b2c520be0c1e6c3055a7ed89c270adbab59f89a" ) ||
+        ( "$old_blob" == "5b2c520be0c1e6c3055a7ed89c270adbab59f89a" && "$new_blob" == "e2bb4f40422386d8af60995da701ef2ace8866a8" ) ]]; then
+    echo false; exit 0
+  fi
+fi
+
 # Private setup is still required for changes to private connection code.
 if git diff --quiet "$before" "$after" -- \
   scripts/setup-robinhood-client.mjs scripts/worker-setup-readiness.mjs \
