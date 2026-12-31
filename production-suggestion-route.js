@@ -14,6 +14,16 @@ async function boundedJSON(response,max) {
  }return JSON.parse(body+decoder.decode());}
  finally{await reader.cancel().catch(()=>{});}
 }
+// Manual redirects work on the deployed Worker compatibility date. Never
+// follow or return a redirect, especially with provider credentials attached.
+async function fetchBoundedJSON(fetcher,url,options,max) {
+ const response=await fetcher(url,{...options,redirect:'manual'});
+ if(response.status>=300&&response.status<400){
+  try{await response.body?.cancel();}catch{}
+  throw Error('redirect blocked');
+ }
+ return boundedJSON(response,max);
+}
 export async function handleProductionSuggestion(request,env,{verifyOwner,openBroker,fetcher=fetch,now=Date.now}={}) {
  const url=new URL(request.url);
  // These flags are not evidence of provider consent. Set only after the
@@ -32,13 +42,13 @@ export async function handleProductionSuggestion(request,env,{verifyOwner,openBr
  let input;try{input=await boundedJSON({ok:true,body:request.body,headers:request.headers},2048);}catch{
   return reply({status:'INVALID_SELECTION',suggestion:null},400);
  }
- const readPublication=async()=>boundedJSON(await fetcher(publication+'?v='+now(),{
-  cache:'no-store',redirect:'error',cf:{cacheTtl:0},signal:AbortSignal.timeout(10000)}),8000000);
- const readAlpacaPage=async query=>boundedJSON(await fetcher(
+ const readPublication=async()=>fetchBoundedJSON(fetcher,publication+'?v='+now(),{
+  cache:'no-store',cf:{cacheTtl:0},signal:AbortSignal.timeout(10000)},8000000);
+ const readAlpacaPage=async query=>fetchBoundedJSON(fetcher,
   'https://paper-api.alpaca.markets/v2/options/contracts?'+new URLSearchParams(query),{
    headers:{'APCA-API-KEY-ID':env.ALPACA_KEY_ID,'APCA-API-SECRET-KEY':env.ALPACA_SECRET_KEY,Accept:'application/json'},
-   cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)
-  }),512000);
+   cache:'no-store',signal:AbortSignal.timeout(10000)
+  },512000);
  const result=await prepareProductionSuggestion(input,{now,readPublication,readAlpacaPage,openBroker:()=>openBroker(env)});
  return reply(result);
 }
