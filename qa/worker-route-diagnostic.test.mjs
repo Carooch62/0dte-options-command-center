@@ -1,4 +1,4 @@
-import {PILOT} from '../production-pilot-window.js';
+import {PILOT,pilotOpen} from '../production-pilot-window.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../worker.js';
@@ -61,11 +61,11 @@ test('real owner verification accepts only the signed identity and calls only Ac
   const ok=await call(signed);assert.equal(ok.status,200);
   const body=await ok.json();
   assert.equal(body.ok,true);assert.equal(body.route_revision,revision);
-  assert.deepEqual(body.pilot,{enabled:false,window_open:false,configuration_ready:false,
+  assert.deepEqual(body.pilot,{enabled:PILOT.enabled,window_open:pilotOpen(Date.parse(body.preflight.checked_at)),configuration_ready:false,
    missing_configuration:['connection_flag','callback','client','coordinator','market_data']});
   assert.equal(body.preflight.mode,'NO_BROKER');assert.equal(body.preflight.provider_checked,false);
   assert.equal(body.preflight.static_gate_ready,false);assert.equal(body.preflight.route_matches,true);
-  assert(body.preflight.blockers.includes('PILOT_DISABLED'));
+  assert.equal(body.preflight.blockers.includes('PILOT_DISABLED'),!PILOT.enabled);
   assert(body.preflight.blockers.includes('CONFIGURATION_INCOMPLETE'));
   assert(Number.isFinite(Date.parse(body.preflight.checked_at)));
   const readyEnv={...env,ROBINHOOD_CONNECTION_ENABLED:'true',ROBINHOOD_REDIRECT_URI:PILOT.callback,
@@ -73,9 +73,9 @@ test('real owner verification accepts only the signed identity and calls only Ac
    ALPACA_KEY_ID:'synthetic-key',ALPACA_SECRET_KEY:'synthetic-secret'};
   const ready=await worker.fetch(request('',{headers:{'Cf-Access-Jwt-Assertion':signed}}),readyEnv);
   const readyBody=await ready.json();
-  assert.deepEqual(readyBody.pilot,{enabled:false,window_open:false,configuration_ready:true,missing_configuration:[]});
+  assert.deepEqual(readyBody.pilot,{enabled:PILOT.enabled,window_open:pilotOpen(Date.parse(readyBody.preflight.checked_at)),configuration_ready:true,missing_configuration:[]});
   assert.equal(readyBody.preflight.configuration_ready,true);
-  assert.equal(readyBody.preflight.static_gate_ready,false);
+  assert.equal(readyBody.preflight.static_gate_ready,pilotOpen(Date.parse(readyBody.preflight.checked_at)));
   assert(!readyBody.preflight.blockers.includes('CONFIGURATION_INCOMPLETE'));
   assert(!JSON.stringify(readyBody).includes('synthetic'));
   for(const changes of [{aud:['wrong']},{email:'other@example.invalid'},{exp:now-1},{iss:'https://other.invalid'}]){

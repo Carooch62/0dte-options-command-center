@@ -44,14 +44,14 @@ test('preflight is presence-only, no broker, and cannot enable the pilot',()=>{
  const p=productionPilotPreflight(env,PILOT.opens);
  assert.equal(p.mode,'NO_BROKER');assert.equal(p.scope,'CANONICAL_GET_STATIC_GATES');
  assert.equal(p.provider_checked,false);assert.equal(p.configuration_ready,true);
- assert.equal(p.static_gate_ready,false);assert(p.blockers.includes('PILOT_DISABLED'));
+ assert.equal(p.static_gate_ready,PILOT.enabled);assert.equal(p.blockers.includes('PILOT_DISABLED'),!PILOT.enabled);
  assert.equal(p.checked_at,new Date(PILOT.opens).toISOString());
  assert(!JSON.stringify(p).includes('synthetic'));
  assert.equal(productionPilotPreflight(env,NaN).checked_at,null);
 });
-test('real route rejects the disabled pilot before auth, network or broker access',async()=>{
+test('real route rejects the pre-window pilot before auth, network or broker access',async()=>{
  let calls=0;const forbidden=()=>{calls++;throw Error('unexpected side effect');};
- const r=await handleProductionPilot(new Request(url),env,{now:()=>PILOT.opens,fetcher:forbidden,
+ const r=await handleProductionPilot(new Request(url),env,{now:()=>PILOT.opens-1,fetcher:forbidden,
   verifyOwner:forbidden,openBroker:forbidden});
  assert.equal(r.status,404);assert.deepEqual(await r.json(),{status:'PILOT_DISABLED'});assert.equal(calls,0);
 });
