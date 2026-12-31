@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,rm,mkdir} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,rm,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -22,9 +22,16 @@ test('dashboard-only pushes cannot provision private bindings',async()=>{
   await writeFile(join(dir,'dashboard-delivery.js'),'updated');
   git('add','.');git('commit','-m','dashboard only');const dashboard=git('rev-parse','HEAD');
   assert.equal(run('push',base,dashboard),'false');
+  // Code-only releases of these modules must not reprovision private bindings.
+  await mkdir(join(dir,'.github','workflows'),{recursive:true});
+  await writeFile(join(dir,'.github','workflows','deploy-worker.yml'),'updated paths');
+  await writeFile(join(dir,'production-pilot-broker.js'),'updated broker');
+  await writeFile(join(dir,'production-suggestion-evaluator.js'),'updated evaluator');
+  git('add','.');git('commit','-m','worker module paths');const modules=git('rev-parse','HEAD');
+  assert.equal(run('push',dashboard,modules),'false','module and workflow changes skip private setup');
   await writeFile(join(dir,'wrangler.toml'),'changed private configuration');
   git('add','.');git('commit','-m','private config');const privateChange=git('rev-parse','HEAD');
-  assert.equal(run('push',dashboard,privateChange),'true');
+  assert.equal(run('push',modules,privateChange),'true');
   assert.equal(run('push','',''), 'false');
   assert.equal(run('push','not-a-sha',privateChange),'false');
   assert.equal(run('workflow_dispatch','',''),'true');
@@ -79,4 +86,16 @@ test('only the exact scheduled quote shutdown skips private setup',async()=>{
   await writeFile(join(dir,'wrangler.toml'),beforeText.replace('WATCH_QUOTE_PILOT_ENABLED = "true"','WATCH_QUOTE_PILOT_ENABLED = "false"'));
   const partial=commit('partial');assert.equal(run(base,partial),'true','partial shutdown is not exempt');
  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('production pilot modules trigger a main-branch Worker deployment',async()=>{
+ const workflow=await readFile(new URL('../.github/workflows/deploy-worker.yml',import.meta.url),'utf8');
+ const push=workflow.match(/^  push:\n([\s\S]*?)(?=^  \S)/m)?.[1];
+ assert.ok(push,'push configuration is required');
+ assert.match(push,/^    branches: \[main\]$/m);
+ const paths=push.match(/^    paths: \[([^\n]+)\]$/m)?.[1];
+ assert.ok(paths,'explicit push paths are required');
+ const entries=[...paths.matchAll(/'([^']+)'/g)].map(m=>m[1]);
+ for(const path of ['production-pilot-broker.js','production-suggestion-evaluator.js','.github/workflows/deploy-worker.yml'])
+  assert.ok(entries.includes(path),path+' must trigger the Worker deployment');
 });
