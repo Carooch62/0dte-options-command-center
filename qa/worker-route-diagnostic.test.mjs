@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../worker.js';
+
+const origin='https://0dte-options-command-center.h69htk56cq.workers.dev';
+const path='/private/plaid/robinhood/route-diagnostic';
+const revision='rh-route-diagnostic-20261231-v1';
+const request=(suffix='',options={})=>new Request(origin+path+suffix,options);
+let outboundAttempts=0;
+const noNetwork=()=>{outboundAttempts++;throw Error('Unexpected outbound request');};
+
+test('real Worker route identifies its revision but denies an unsigned caller',async()=>{
+ outboundAttempts=0;const previous=globalThis.fetch;globalThis.fetch=noNetwork;
+ try{
+  const r=await worker.fetch(request(),{});
+  assert.equal(r.status,401);assert.equal(r.headers.get('X-Route-Revision'),revision);
+  assert.match(r.headers.get('Cache-Control'),/no-store/);
+  assert.deepEqual(await r.json(),{ok:false,status:'PRIVATE_SIGN_IN_REQUIRED'});
+ }finally{globalThis.fetch=previous;}
+ assert.equal(outboundAttempts,0);
+});
+
+test('diagnostic cannot be used for writes, alternate origins, query strings or previews',async()=>{
+ outboundAttempts=0;const previous=globalThis.fetch;globalThis.fetch=noNetwork;
+ try{
+  for(const method of ['POST','PUT','DELETE','HEAD']){
+   const r=await worker.fetch(request('',{method}),{});
+   assert.equal(r.status,405);assert.equal(r.headers.get('Allow'),'GET');
+  }
+  assert.equal((await worker.fetch(request('?x=1'),{})).status,404);
+  const other=new Request('https://example.invalid'+path);
+  const r=await worker.fetch(other,{});assert.equal(r.status,404);assert.equal(r.headers.get('X-Route-Revision'),null);
+  assert.equal((await worker.fetch(request(),{APP_ENV:'preview'})).status,403);
+ }finally{globalThis.fetch=previous;}
+ assert.equal(outboundAttempts,0);
+});
+
+test('real owner verification accepts only the signed identity and calls only Access certificates',async()=>{
+ const key=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,
+   publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+ const jwk={...await crypto.subtle.exportKey('jwk',key.publicKey),kid:'fixture-key'};
+ const env={CF_ACCESS_TEAM_DOMAIN:'fixture.cloudflareaccess.com',CF_ACCESS_AUD:'fixture-aud',CF_ACCESS_EMAIL:'owner@example.invalid'};
+ const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+ const now=Math.floor(Date.now()/1000);
+ const token=async changes=>{
+  const body=encode({iss:'https://fixture.cloudflareaccess.com',aud:['fixture-aud'],email:'owner@example.invalid',exp:now+300,...changes});
+  const data=encode({alg:'RS256',kid:'fixture-key'})+'.'+body;
+  const sig=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key.privateKey,Buffer.from(data));
+  return data+'.'+Buffer.from(sig).toString('base64url');
+ };
+ const previous=globalThis.fetch,calls=[];
+ globalThis.fetch=async url=>{
+  calls.push(String(url));
+  assert.equal(String(url),'https://fixture.cloudflareaccess.com/cdn-cgi/access/certs');
+  return Response.json({keys:[jwk]});
+ };
+ try{
+  const signed=await token({});
+  const call=async jwt=>worker.fetch(request('',{headers:{'Cf-Access-Jwt-Assertion':jwt}}),env);
+  const ok=await call(signed);assert.equal(ok.status,200);
+  assert.deepEqual(await ok.json(),{ok:true,route_revision:revision});
+  for(const changes of [{aud:['wrong']},{email:'other@example.invalid'},{exp:now-1},{iss:'https://other.invalid'}]){
+   assert.equal((await call(await token(changes))).status,401);
+  }
+  const parts=signed.split('.');const sig=Buffer.from(parts[2],'base64url');sig[0]^=1;
+  assert.equal((await call(parts[0]+'.'+parts[1]+'.'+sig.toString('base64url'))).status,401);
+  assert.equal(calls.length,2);
+ }finally{globalThis.fetch=previous;}
+});
+
+test('the retired pilot remains disabled and cannot contact a provider',async()=>{
+ outboundAttempts=0;const previous=globalThis.fetch;globalThis.fetch=noNetwork;
+ try{
+  const r=await worker.fetch(new Request(origin+'/private/plaid/robinhood/production-pilot'),{});
+  assert.equal(r.status,404);assert.deepEqual(await r.json(),{status:'PILOT_DISABLED'});
+ }finally{globalThis.fetch=previous;}
+ assert.equal(outboundAttempts,0);
+});
