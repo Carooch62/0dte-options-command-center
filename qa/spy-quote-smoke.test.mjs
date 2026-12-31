@@ -1,0 +1,143 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {SPY_SMOKE,spySmokeDeadline} from '../spy-quote-smoke-config.js';
+import {handleSpyQuoteSmoke,projectSpySmokeQuote} from '../spy-quote-smoke.js';
+import {openPilotBroker} from '../production-pilot-broker.js';
+import {RobinhoodCoordinator} from '../robinhood-live.js';
+
+const clock=Date.parse('2026-12-31T20:50:00Z'),config={...SPY_SMOKE,enabled:true};
+const uuid='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',chain='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const env={ROBINHOOD_CONNECTION_ENABLED:'true',ROBINHOOD_REDIRECT_URI:SPY_SMOKE.callback,
+ ROBINHOOD_CLIENT_ID:'test',ROBINHOOD_COORDINATOR:{}};
+const get=()=>new Request(SPY_SMOKE.origin+SPY_SMOKE.path);
+const post=(origin=SPY_SMOKE.origin,headers={})=>new Request(SPY_SMOKE.origin+SPY_SMOKE.path,{
+ method:'POST',headers:{Origin:origin,'X-Requested-With':'SpyQuoteSmoke',...headers}
+});
+const raw=(overrides={})=>({results:[{quote:{instrument_id:uuid,bid_price:'8.10',ask_price:'8.20',
+ updated_at:new Date(clock-1000).toISOString(),...overrides}}]});
+function fakeBroker(trace,override={}){
+ return async(name,args)=>{
+  trace.push([name,args]);
+  if(name==='get_option_chains')return {chains:[{id:chain,symbol:'SPY',can_open_position:true,
+   cash_component:null,trade_value_multiplier:'100',underlying_instruments:[{symbol:'SPY'}],
+   expiration_dates:['2027-01-08']}]};
+  if(name==='get_option_instruments')return {instruments:[{id:uuid,chain_id:chain,chain_symbol:'SPY',
+   expiration_date:'2027-01-08',type:'call',strike_price:'720.0000',underlying_type:'equity',
+   trade_value_multiplier:'100',state:'active',tradability:'tradable',
+   sellout_datetime:'2027-01-08T20:00:00Z',...override}],next:null};
+  if(name==='get_option_quotes')return raw();
+  throw Error('Unexpected call');
+ };
+}
+function deps(trace,extra={}){
+ let used=false;
+ return {now:()=>clock,config,verifyOwner:async()=>true,
+  claimOnce:async()=>{if(used)return false;used=true;trace.push(['claim']);return true;},
+  openBroker:async(_env,_deadline,_now,_fetch,path)=>{trace.push(['open',path]);return fakeBroker(trace);},...extra};
+}
+test('only the two approved regular-session windows can run',()=>{
+ for(const t of ['2026-12-31T20:44:59Z','2026-12-31T21:00:00Z','2027-01-01T15:00:00Z',
+  '2027-01-04T14:29:59Z','2027-01-04T21:00:00Z','2027-01-05T15:00:00Z'])
+  assert.equal(spySmokeDeadline(Date.parse(t),config),null,t);
+ for(const t of ['2026-12-31T20:45:00Z','2027-01-04T14:30:00Z'])
+  assert.ok(spySmokeDeadline(Date.parse(t),config),t);
+ assert.equal(spySmokeDeadline(clock,{...config,enabled:false}),null);
+ assert.equal(spySmokeDeadline(NaN,config),null);
+});
+test('GET never claims or opens a broker; anonymous and cross-origin requests fail',async()=>{
+ const trace=[],d=deps(trace);
+ const page=await handleSpyQuoteSmoke(get(),env,d);
+ assert.match(await page.text(),/Run the one-time test/);assert.deepEqual(trace,[]);
+ assert.equal((await handleSpyQuoteSmoke(get(),env,{...d,verifyOwner:async()=>false})).status,401);
+ assert.equal((await handleSpyQuoteSmoke(post('https://evil.example'),env,d)).status,403);
+ assert.equal((await handleSpyQuoteSmoke(post(undefined,{'X-Requested-With':'wrong'}),env,d)).status,403);
+ assert.equal((await handleSpyQuoteSmoke(new Request(SPY_SMOKE.origin+SPY_SMOKE.path,{method:'POST',
+  headers:{Origin:SPY_SMOKE.origin,'X-Requested-With':'SpyQuoteSmoke'},body:'{}'}),env,d)).status,403);
+ assert.deepEqual(trace,[]);
+});
+test('preview, disabled, unconfigured and expired cannot call a provider',async()=>{
+ const trace=[],d=deps(trace);
+ for(const [req,e,o,status] of [
+  [post(),{...env,APP_ENV:'preview'},d,404],
+  [post(),env,{...d,config:{...config,enabled:false}},404],
+  [post(),{...env,ROBINHOOD_REDIRECT_URI:'https://example.com/callback'},d,409],
+  [post(),env,{...d,now:()=>Date.parse('2027-01-04T21:00:00Z')},409]])
+  assert.equal((await handleSpyQuoteSmoke(req,e,o)).status,status);
+ assert.deepEqual(trace,[]);
+});
+test('one exact identity, one quote, no raw quote fields, then reject reuse',async()=>{
+ const trace=[],d=deps(trace);
+ const r=await handleSpyQuoteSmoke(post(),env,d);
+ assert.deepEqual(await r.json(),{status:'FRESH_QUOTE_TRANSPORT_CONFIRMED'});
+ assert.deepEqual(trace.map(x=>x[0]),['claim','open','get_option_chains','get_option_instruments','get_option_quotes']);
+ assert.equal(trace[1][1],'/spy-smoke-read-token');
+ assert.deepEqual(trace[4][1],{instrument_ids:[uuid]});
+ const again=await handleSpyQuoteSmoke(post(),env,d);
+ assert.equal(again.status,409);assert.equal((await again.json()).status,'TEST_ALREADY_USED_OR_UNAVAILABLE');
+ assert.equal(trace.filter(x=>x[0]==='get_option_quotes').length,1);
+});
+test('mismatched identity and provider errors fail closed without retry',async()=>{
+ const trace=[],d=deps(trace,{openBroker:async()=>fakeBroker(trace,{strike_price:'721'})});
+ assert.equal((await (await handleSpyQuoteSmoke(post(),env,d)).json()).status,'TEST_FAILED_NO_RETRY');
+ assert.equal(trace.some(x=>x[0]==='get_option_quotes'),false);
+ const trace2=[],d2=deps(trace2,{openBroker:async()=>async(n,a)=>{
+  if(n==='get_option_quotes'){trace2.push([n,a]);throw Error('private detail');}
+  return fakeBroker([],{})(n,a);
+ }});
+ assert.equal((await (await handleSpyQuoteSmoke(post(),env,d2)).json()).status,'TEST_FAILED_NO_RETRY');
+ assert.equal((await handleSpyQuoteSmoke(post(),env,d2)).status,409);
+ assert.equal(trace2.filter(x=>x[0]==='get_option_quotes').length,1);
+});
+test('stale, future, crossed, missing and wrong-identity quotes are not confirmed',()=>{
+ assert.equal(projectSpySmokeQuote(raw({updated_at:new Date(clock-60001).toISOString()}),uuid,clock),'QUOTE_RETURNED_TIME_UNVERIFIED');
+ assert.equal(projectSpySmokeQuote(raw({updated_at:new Date(clock+1).toISOString()}),uuid,clock),'QUOTE_RETURNED_TIME_UNVERIFIED');
+ assert.equal(projectSpySmokeQuote(raw({bid_price:'9',ask_price:'8'}),uuid,clock),'QUOTE_RETURNED_BOOK_INCOMPLETE');
+ assert.equal(projectSpySmokeQuote(raw({bid_price:'0'}),uuid,clock),'QUOTE_RETURNED_BOOK_INCOMPLETE');
+ assert.equal(projectSpySmokeQuote(raw({instrument_id:chain}),uuid,clock),'QUOTE_IDENTITY_INCOMPLETE');
+ assert.equal(projectSpySmokeQuote({},uuid,clock),'QUOTE_IDENTITY_INCOMPLETE');
+});
+test('broker token reader is bounded to internal allowlisted paths',async()=>{
+ let calls=[];
+ const bad={ROBINHOOD_COORDINATOR:{idFromName:x=>x,get:()=>({fetch:async url=>{calls.push(url);return new Response(null,{status:503});}})}};
+ await assert.rejects(openPilotBroker(bad,clock+1000,()=>clock,async()=>{throw Error('network');},'/other'));
+ assert.deepEqual(calls,[]);
+ await assert.rejects(openPilotBroker(bad,clock+1000,()=>clock,async()=>{throw Error('network');},'/spy-smoke-read-token'));
+ assert.deepEqual(calls,['https://credentials/spy-smoke-read-token']);
+});
+test('production route and coordinator are wired, with no scheduled smoke invocation',()=>{
+ const worker=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
+ const coordinator=readFileSync(new URL('../robinhood-live.js',import.meta.url),'utf8');
+ assert.match(worker,/url\.pathname===SPY_SMOKE\.path\)return handleSpyQuoteSmoke/);
+ assert.equal((worker.match(/handleSpyQuoteSmoke\(/g)||[]).length,1);
+ assert.match(coordinator,/path==='\/spy-smoke-claim'/);
+ assert.match(coordinator,/spy-smoke-consumed:/);
+});
+
+
+test('coordinator claims once and never refreshes or writes credentials',async t=>{
+ t.mock.method(Date,'now',()=>clock);
+ t.mock.method(globalThis,'fetch',()=>{throw Error('No network permitted');});
+ const keyBytes=new Uint8Array(32).fill(7), enc=new TextEncoder();
+ const b64=b=>btoa(String.fromCharCode(...b)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+ const key=await crypto.subtle.importKey('raw',keyBytes,'AES-GCM',false,['encrypt']);
+ const seal=async expires=>{
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode('robinhood-live-v1')},
+   key,enc.encode(JSON.stringify({access_token:'synthetic-token',refresh_token:'synthetic-refresh',expires_at:expires})));
+  return b64(iv)+'.'+b64(new Uint8Array(data));
+ };
+ const storage=new Map([['credential',{sealed:await seal(clock+600000)}]]),writes=[];
+ let queue=Promise.resolve();
+ const state={storage:{get:async k=>storage.get(k),put:async(k,v)=>{writes.push(k);storage.set(k,v);}},
+  blockConcurrencyWhile:fn=>{const p=queue.then(fn);queue=p.catch(()=>{});return p;}};
+ const coordinator=new RobinhoodCoordinator(state,{...env,PLAID_ENCRYPTION_KEY:btoa(String.fromCharCode(...keyBytes))});
+ const claim=()=>coordinator.fetch(new Request('https://credentials/spy-smoke-claim',{method:'POST',body:JSON.stringify({id:SPY_SMOKE.id})}));
+ const [a,b]=await Promise.all([claim(),claim()]);
+ assert.deepEqual([await a.json(),await b.json()],[{claimed:true},{claimed:false}]);
+ const read=()=>coordinator.fetch(new Request('https://credentials/spy-smoke-read-token',{method:'POST'}));
+ const token=await read();assert.equal(token.status,200);assert.equal((await token.json()).access_token,'synthetic-token');
+ storage.set('credential',{sealed:await seal(clock+1000)});
+ assert.equal((await read()).status,503);
+ assert.deepEqual(writes,['spy-smoke-consumed:'+SPY_SMOKE.id]);
+});
