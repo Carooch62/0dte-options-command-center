@@ -31,20 +31,48 @@ function configured(env){
   env.ROBINHOOD_REDIRECT_URI===PILOT.callback&&!!env.ROBINHOOD_CLIENT_ID&&
   !!env.ROBINHOOD_COORDINATOR&&!!env.ALPACA_KEY_ID&&!!env.ALPACA_SECRET_KEY;
 }
+// Project only the evaluated leader. Never expose provider payloads, tokens or accounts.
+export function projectOwnerQuoteReview(result,now){
+ const counts={...(Number.isSafeInteger(result?.checked)&&result.checked>0?{checked:result.checked}:{}),
+   ...(Number.isSafeInteger(result?.matching)&&result.matching>0?{matching:result.matching}:{})};
+ if(result?.status!=='SUGGESTION_FOR_REVIEW')return {
+  status:typeof result?.status==='string'&&/^[A-Z_]{1,64}$/.test(result.status)?result.status:'QUOTE_COVERAGE_INCOMPLETE',...counts
+ };
+ const s=result.suggestion,until=Number.isFinite(result.valid_until)?Math.min(result.valid_until,PILOT.closes):NaN;
+ const numeric=['strike','bid','ask','delta','theta','volume','spread','spread_pct','distance_pct','theta_decay_pct'];
+ if(!Number.isFinite(now)||!Number.isFinite(until)||until<=now||!s||
+    typeof s.contract_id!=='string'||!/^[A-Z][A-Z0-9.-]{0,9}\d{6}[CP]\d{8}$/.test(s.contract_id)||
+    typeof s.ticker!=='string'||!/^[A-Z][A-Z0-9.-]{0,9}$/.test(s.ticker)||!['call','put'].includes(s.side)||
+    typeof s.expiry!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s.expiry)||
+    numeric.some(k=>!Number.isFinite(s[k]))||s.strike<=0||s.bid<=0||s.ask<s.bid||
+    !Number.isFinite(Date.parse(s.observed_at))||!Number.isFinite(Date.parse(s.received_at)))
+  return {status:'QUOTE_COVERAGE_INCOMPLETE'};
+ const fields=['contract_id','ticker','expiry','side',...numeric,'observed_at','received_at'];
+ return {status:'VERIFIED_QUOTE_FOR_REVIEW',...counts,source:'Robinhood',
+  valid_for_ms:Math.max(1,Math.min(60000,Math.floor(until-now))),
+  suggestion:Object.fromEntries(fields.map(k=>[k,s[k]]))};
+}
 function html(candidate){
  const nonce=crypto.randomUUID(),data=JSON.stringify(candidate).replaceAll('<','\\u003c');
  const content='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
-  '<title>One-shot private quote pilot</title><main><h1>Private quote pilot</h1>'+
-  (candidate?'<p>One fresh qualified stock: <strong>'+candidate.ticker+'</strong>. No orders, storage or automatic polling.</p>'+
+  '<title>One-shot private quote review</title><main><h1>Private quote review</h1>'+
+  (candidate?'<p>One fresh qualified stock: <strong>'+candidate.ticker+'</strong>. One read-only review; no orders, quote storage or polling.</p>'+
     '<label>Expiry <select id="mode"><option value="today">Same day</option><option value="week">1–7 days</option></select></label> '+
-    '<button id="run" type="button">Run one read-only pilot</button><p id="result" role="status"></p>':
+    '<button id="run" type="button">Review one read-only quote</button><p id="result" role="status"></p>':
     '<p>No fresh qualifying stock. No provider request was made.</p>')+
   '<p><a href="/dashboard_liquid.html">Return to dashboard</a></p></main>'+
   (candidate?'<script nonce="'+nonce+'">const candidate='+data+';const button=document.getElementById("run");'+
-    'button.onclick=async()=>{button.disabled=true;const out=document.getElementById("result");out.textContent="Checking…";'+
+    'button.onclick=async()=>{if(button.disabled)return;button.disabled=true;const out=document.getElementById("result");out.textContent="Checking…";const start=performance.now();'+
     'try{const r=await fetch(location.pathname,{method:"POST",credentials:"same-origin",redirect:"manual",cache:"no-store",headers:{"Content-Type":"application/json","X-Requested-With":"ProductionPilot"},'+
-    'body:JSON.stringify({...candidate,mode:document.getElementById("mode").value})});const p=await r.json();out.textContent=p.status+(Number.isInteger(p.checked)?" · "+p.checked+" contracts checked":"");}'+
-    'catch{out.textContent="Pilot unavailable. Do not retry.";}};</script>':'');
+    'body:JSON.stringify({...candidate,mode:document.getElementById("mode").value})});const p=await r.json();'+
+    'if(p.status==="VERIFIED_QUOTE_FOR_REVIEW"&&p.suggestion&&Number.isFinite(p.valid_for_ms)){'+
+      'const left=Math.max(0,Math.min(60000,p.valid_for_ms)-(performance.now()-start));const expires=Date.now()+left;const s=p.suggestion;'+
+      'const clear=()=>{out.textContent="Quote expired. No current quote to review.";};'+
+      'if(left<=0){clear();return;}out.textContent="Read-only quote, not an order: "+s.contract_id+" · "+s.expiry+" "+s.side+" · bid $"+s.bid+" / ask $"+s.ask+" · delta "+s.delta+" · theta "+s.theta+" · observed "+s.observed_at;'+
+      'setTimeout(clear,left);document.addEventListener("visibilitychange",()=>{if(Date.now()>=expires)clear();});'+
+    '}else if(p.status==="TECHNICAL_PASS_NO_FILTER_MATCH"){out.textContent="Quotes checked; no contract passed the filters. No trade.";}'+
+    'else{out.textContent=p.status||"Review unavailable. Do not retry.";}}'+
+    'catch{out.textContent="Review unavailable. Do not retry.";}};</script>':'');
  return new Response(content,{headers:{...headers,'Content-Type':'text/html; charset=utf-8',
   'Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
 }
@@ -78,8 +106,7 @@ export async function handleProductionPilot(request,env,{now=Date.now,fetcher=fe
   },512000,deadline,now),
   openBroker:deadline=>openBroker(env,deadline,now,fetcher)
  });
- // Do not persist or return provider quotes or a trade suggestion.
- return json({status:result.status==='SUGGESTION_FOR_REVIEW'?'TECHNICAL_PASS_WITH_FILTER_MATCH':result.status,
-  ...(Number.isInteger(result.checked)?{checked:result.checked}:{}),
-  ...(Number.isInteger(result.matching)?{matching:result.matching}:{})});
+ // The owner receives only the evaluated leader for its remaining freshness window.
+ // Quotes are not stored, logged, ordered or sent to another user.
+ return json(projectOwnerQuoteReview(result,now()));
 }

@@ -1,3 +1,4 @@
+import {PILOT} from '../production-pilot-window.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../worker.js';
@@ -68,11 +69,14 @@ test('real owner verification accepts only the signed identity and calls only Ac
  }finally{globalThis.fetch=previous;}
 });
 
-test('the retired pilot remains disabled and cannot contact a provider',async()=>{
- outboundAttempts=0;const previous=globalThis.fetch;globalThis.fetch=noNetwork;
+test('the quote review cannot contact a provider outside its window',async()=>{
+ outboundAttempts=0;const previous=globalThis.fetch,clock=Date.now;globalThis.fetch=noNetwork;
+ const env={ROBINHOOD_CONNECTION_ENABLED:'true',ROBINHOOD_REDIRECT_URI:PILOT.callback,
+  ROBINHOOD_CLIENT_ID:'synthetic',ALPACA_KEY_ID:'synthetic',ALPACA_SECRET_KEY:'synthetic',ROBINHOOD_COORDINATOR:{}};
  try{
-  const r=await worker.fetch(new Request(origin+'/private/plaid/robinhood/production-pilot'),{});
+  Date.now=()=>PILOT.closes;
+  const r=await worker.fetch(new Request(origin+'/private/plaid/robinhood/production-pilot'),env);
   assert.equal(r.status,404);assert.deepEqual(await r.json(),{status:'PILOT_DISABLED'});
- }finally{globalThis.fetch=previous;}
+ }finally{globalThis.fetch=previous;Date.now=clock;}
  assert.equal(outboundAttempts,0);
 });

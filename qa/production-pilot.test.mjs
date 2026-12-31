@@ -1,3 +1,4 @@
+import {runInNewContext} from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync,mkdtempSync,rmSync} from 'node:fs';
@@ -21,6 +22,11 @@ function copyModule(name){
  if(rel==='production-pilot-window.js'){
   if((body.match(/\benabled:(?:true|false)\b/g)||[]).length!==1)throw Error('Unexpected pilot config');
   body=body.replace(/\benabled:(?:true|false)\b/,'enabled:true');
+  // Stable synthetic fixture clocks, independent of the proposed live window.
+  if((body.match(/opens:Date\.parse\('[^']+'\)/g)||[]).length!==1||
+     (body.match(/closes:Date\.parse\('[^']+'\)/g)||[]).length!==1)throw Error('Unexpected pilot clocks');
+  body=body.replace(/opens:Date\.parse\('[^']+'\)/,"opens:Date.parse('2026-12-31T15:45:00Z')")
+           .replace(/closes:Date\.parse\('[^']+'\)/,"closes:Date.parse('2026-12-31T16:15:00Z')");
  }
  const target=join(fixtureRoot,rel);mkdirSync(dirname(target),{recursive:true});writeFileSync(target,body);
  for(const match of body.matchAll(/(?:\bfrom\s*|\bimport\s*)['"](\.[^'"]+)['"]/g))
@@ -32,7 +38,7 @@ const loadModule=name=>import(pathToFileURL(join(fixtureRoot,name)).href);
 const {PILOT,pilotOpen}=await loadModule('production-pilot-window.js');
 const {prepareProductionSuggestion,pilotCandidate}=await loadModule('production-quote-bridge.js');
 const {openPilotBroker,resolvePilotContracts}=await loadModule('production-pilot-broker.js');
-const {handleProductionPilot}=await loadModule('production-pilot-route.js');
+const {handleProductionPilot,projectOwnerQuoteReview}=await loadModule('production-pilot-route.js');
 const {RobinhoodCoordinator}=await loadModule('robinhood-live.js');
 test('deployed window honors its actual enable flag and expiry',()=>{
  assert.equal(deployedOpen(deployedPilot.opens),deployedPilot.enabled===true);
@@ -154,7 +160,7 @@ test('owner gate and GET never call a broker; POST needs exact origin and reques
  const denied=await handleProductionPilot(new Request(url),env,{...deps,verifyOwner:async()=>false});
  assert.equal(denied.status,401);assert.equal(calls,0);
  const page=await handleProductionPilot(new Request(url),env,deps);assert.equal(page.status,200);
- assert.match(await page.text(),/Run one read-only pilot/);assert.equal(calls,1);
+ assert.match(await page.text(),/Review one read-only quote/);assert.equal(calls,1);
  const bad=await handleProductionPilot(new Request(url,{method:'POST',headers:{Origin:'https://evil.invalid',
   'Content-Type':'application/json','X-Requested-With':'ProductionPilot'},body:JSON.stringify({})}),env,deps);
  assert.equal(bad.status,403);assert.equal(calls,1);
@@ -182,7 +188,7 @@ test('invalid or repeated provider pagination cannot be treated as complete',asy
  await assert.rejects(resolvePilotContracts([c],call,clock),/Incomplete instrument page/);
 });
 
-test('private POST returns only pilot status and cannot claim a second cohort',async()=>{
+test('private POST returns only the fresh evaluated leader and cannot claim a second cohort',async()=>{
  const url='https://0dte-options-command-center.h69htk56cq.workers.dev/private/plaid/robinhood/production-pilot';
  const f=fixture();let claims=0;const requests=[];
  const env={ROBINHOOD_CONNECTION_ENABLED:'true',ROBINHOOD_REDIRECT_URI:PILOT.callback,ROBINHOOD_CLIENT_ID:'synthetic',
@@ -199,8 +205,10 @@ test('private POST returns only pilot status and cannot claim a second cohort',a
  const post=()=>new Request(url,{method:'POST',headers:{Origin:new URL(url).origin,'Content-Type':'application/json','X-Requested-With':'ProductionPilot'},
   body:JSON.stringify({scan_id:input.scan_id,generated_at:input.generated_at,ticker:input.ticker,mode:input.mode})});
  const first=await (await handleProductionPilot(post(),env,deps)).json();
- assert.equal(first.status,'TECHNICAL_PASS_WITH_FILTER_MATCH');assert.equal(first.checked,2);
- assert(!JSON.stringify(first).includes('bid'));assert(!JSON.stringify(first).includes('suggestion'));
+ assert.equal(first.status,'VERIFIED_QUOTE_FOR_REVIEW');assert.equal(first.checked,2);
+ assert.equal(first.source,'Robinhood');assert.equal(first.suggestion.ticker,'AMD');
+ assert.equal(first.suggestion.ask,.5);assert(first.valid_for_ms>0&&first.valid_for_ms<=60000);
+ assert(!JSON.stringify(first).includes('instrument_id'));assert(!JSON.stringify(first).includes('access_token'));
  const count=requests.filter(x=>x[0].startsWith('https://paper-api.alpaca.markets/')).length;
  const second=await (await handleProductionPilot(post(),env,deps)).json();
  assert.equal(second.status,'PILOT_ALREADY_USED_OR_EXPIRED');
@@ -280,3 +288,59 @@ test('pilot uses the existing private Robinhood route prefix and fails closed wi
  }finally{Date.now=real;globalThis.fetch=originalFetch;}
 });
 
+
+test('owner projection removes private payloads and refuses expired quotes',async()=>{
+ const f=fixture(),r=await prepareProductionSuggestion(input,f.env);
+ assert.equal(r.status,'SUGGESTION_FOR_REVIEW');
+ r.suggestion.access_token='synthetic-secret';r.accounts=[{id:'synthetic-account'}];
+ const v=projectOwnerQuoteReview(r,now);
+ assert.equal(v.status,'VERIFIED_QUOTE_FOR_REVIEW');
+ assert(!JSON.stringify(v).includes('synthetic-secret'));assert(!JSON.stringify(v).includes('synthetic-account'));
+ assert.deepEqual(projectOwnerQuoteReview(r,r.valid_until),{status:'QUOTE_COVERAGE_INCOMPLETE'});
+ const pastWindow={...r,valid_until:PILOT.closes+60000};
+ assert.equal(projectOwnerQuoteReview(pastWindow,PILOT.closes-5000).valid_for_ms,5000);
+ assert.deepEqual(projectOwnerQuoteReview(pastWindow,PILOT.closes),{status:'QUOTE_COVERAGE_INCOMPLETE'});
+ for(const valid_until of [Infinity,NaN,String(r.valid_until),null])
+  assert.deepEqual(projectOwnerQuoteReview({...r,valid_until},now),{status:'QUOTE_COVERAGE_INCOMPLETE'});
+ assert.deepEqual(projectOwnerQuoteReview({...r,suggestion:{...r.suggestion,bid:NaN}},now),{status:'QUOTE_COVERAGE_INCOMPLETE'});
+ const no=projectOwnerQuoteReview({status:'TECHNICAL_PASS_NO_FILTER_MATCH',checked:2,suggestion:r.suggestion},now);
+ assert.equal(no.status,'TECHNICAL_PASS_NO_FILTER_MATCH');assert.equal(no.suggestion,undefined);
+});
+
+test('owner page makes one explicit request and clears an expired quote',async()=>{
+ const url='https://0dte-options-command-center.h69htk56cq.workers.dev/private/plaid/robinhood/production-pilot';
+ const env={ROBINHOOD_CONNECTION_ENABLED:'true',ROBINHOOD_REDIRECT_URI:PILOT.callback,ROBINHOOD_CLIENT_ID:'synthetic',
+  ALPACA_KEY_ID:'synthetic',ALPACA_SECRET_KEY:'synthetic',ROBINHOOD_COORDINATOR:{}};
+ let serverCalls=0;
+ const page=await handleProductionPilot(new Request(url),env,{now:clock,verifyOwner:async()=>true,
+  fetcher:async()=>{serverCalls++;return Response.json(scan);}});
+ const markup=await page.text(),script=/<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(markup)?.[1];
+ assert(script);assert.equal(serverCalls,1);
+ const button={disabled:false},out={textContent:''},mode={value:'week'},events={};let timer,requests=0,wall=100000,mono=0;
+ class FakeDate extends Date {static now(){return wall;}}
+ const document={getElementById:id=>({run:button,result:out,mode}[id]),
+  addEventListener:(name,fn)=>{events[name]=fn;}};
+ const fetch=async(path,options)=>{
+  requests++;assert.equal(path,'/private/plaid/robinhood/production-pilot');
+  assert.equal(options.method,'POST');assert.equal(options.cache,'no-store');
+  assert.equal(JSON.parse(options.body).mode,'week');
+  return Response.json({status:'VERIFIED_QUOTE_FOR_REVIEW',valid_for_ms:20000,
+   suggestion:{contract_id:occ(99),expiry:'2026-12-31',side:'call',bid:.49,ask:.5,delta:.4,theta:-.02,observed_at:'2026-12-31T15:46:50Z'}});
+ };
+ runInNewContext(script,{document,fetch,location:{pathname:new URL(url).pathname},Date:FakeDate,
+  performance:{now:()=>mono},setTimeout:(fn,ms)=>{timer={fn,ms};}});
+ assert.equal(requests,0);await button.onclick();assert.equal(requests,1);assert.match(out.textContent,/bid \$0.49 \/ ask \$0.5/);
+ assert(button.disabled);await button.onclick();assert.equal(requests,1);assert(timer.ms>0&&timer.ms<=20000);
+ wall+=20001;events.visibilitychange();assert.match(out.textContent,/expired/);
+ timer.fn();assert.match(out.textContent,/expired/);assert.equal(requests,1);
+});
+
+test('approved review is bounded to the exact owner-authorized window',()=>{
+ assert.equal(deployedPilot.enabled,true);
+ assert.equal(deployedPilot.id,'owner-quote-review-20261231-v2');
+ assert.equal(deployedPilot.opens,Date.parse('2026-12-31T17:30:00Z'));
+ assert.equal(deployedPilot.closes,Date.parse('2026-12-31T18:15:00Z'));
+ assert.equal(deployedOpen(deployedPilot.opens-1),false);
+ assert.equal(deployedOpen(deployedPilot.opens),true);
+ assert.equal(deployedOpen(deployedPilot.closes),false);
+});

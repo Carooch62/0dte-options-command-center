@@ -1,8 +1,9 @@
-// One owner-initiated test only. A consumed claim or expired window disables it.
+// Proposed owner-initiated quote review. No scheduled or automatic calls.
+// Owner approved one live read-only review in this exact window.
 export const PILOT=Object.freeze({
- enabled:false,id:'owner-pilot-20261231-v1',
- opens:Date.parse('2026-12-31T15:45:00Z'),
- closes:Date.parse('2026-12-31T16:15:00Z'),
+ enabled:true,id:'owner-quote-review-20261231-v2',
+ opens:Date.parse('2026-12-31T17:30:00Z'),
+ closes:Date.parse('2026-12-31T18:15:00Z'),
  callback:'https://0dte-options-command-center.h69htk56cq.workers.dev/private/plaid/robinhood/callback'
 });
 export function pilotOpen(now=Date.now()){
