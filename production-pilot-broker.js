@@ -2,6 +2,7 @@
 const MCP='https://agent.robinhood.com/mcp/trading';
 const names=['get_option_chains','get_option_instruments','get_option_quotes'];
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const validId=value=>typeof value==='string'&&uuid.test(value);
 const num=v=>typeof v==='number'||typeof v==='string'&&v.trim()!==''?Number(v):NaN;
 const check=(now,deadline)=>{if(!Number.isFinite(deadline)||now()>=deadline)throw Error('Pilot expired');};
 async function boundedText(response,max){
@@ -68,7 +69,7 @@ export async function openPilotBroker(env,deadline,now=Date.now,fetcher=fetch,to
   if(failed||!names.includes(name))throw Error('Unsupported pilot operation');
   if(name==='get_option_quotes'){
    const ids=args?.instrument_ids;
-   if(quoted||!Array.isArray(ids)||ids.length<1||ids.length>20||new Set(ids).size!==ids.length||ids.some(x=>!uuid.test(x)))throw Error('Invalid quote request');
+   if(quoted||!Array.isArray(ids)||ids.length<1||ids.length>20||new Set(ids).size!==ids.length||ids.some(x=>!validId(x)))throw Error('Invalid quote request');
    quoted=true;
   }
   try{return resultData(await rpc('tools/call',{name,arguments:args}));}
@@ -86,7 +87,7 @@ export async function resolvePilotContracts(contracts,call,now=Date.now){
    // get_option_chains documents a full chain list (no pagination). Require
    // standard equity chain metadata, including no cash component, before use.
    if(!Array.isArray(d?.chains)||d.chains.length>8||d.next||d.chains.some(x=>
-      !uuid.test(x?.id)||x.symbol!==c.ticker||!Array.isArray(x.expiration_dates)||
+      !validId(x?.id)||x.symbol!==c.ticker||!Array.isArray(x.expiration_dates)||
       typeof x.can_open_position!=='boolean'||!Object.hasOwn(x,'cash_component')||
       !Array.isArray(x.underlying_instruments)||!Number.isFinite(num(x.trade_value_multiplier))))throw Error('Incomplete chains');
    const standard=d.chains.filter(x=>x.can_open_position&&x.cash_component===null&&
@@ -105,9 +106,9 @@ export async function resolvePilotContracts(contracts,call,now=Date.now){
        !(d.next==null||typeof d.next==='string'))throw Error('Incomplete instrument page');
     for(const i of d.instruments){
      if(i?.chain_id!==chain.id||i.chain_symbol!==c.ticker||i.expiration_date!==c.expiry||
-        i.type!==c.side||num(i.strike_price)!==num(c.strike)||!uuid.test(i.id)||i.underlying_type!=='equity'||
+        i.type!==c.side||num(i.strike_price)!==num(c.strike)||!validId(i.id)||i.underlying_type!=='equity'||
         num(i.trade_value_multiplier)!==100||i.state!=='active'||i.tradability!=='tradable'||
-        !(Date.parse(i.sellout_datetime)>now())||i.adjusted===true||
+        !(Date.parse(i.sellout_datetime)>now())||(Object.hasOwn(i,'adjusted')&&i.adjusted!==false)||
         (i.root_symbol!=null&&i.root_symbol!==c.ticker)||
         (i.occ_symbol!=null&&i.occ_symbol!==c.occ_symbol))throw Error('Nonstandard or mismatched instrument');
      const safe=Object.fromEntries(['id','chain_id','chain_symbol','expiration_date','type','strike_price','trade_value_multiplier','state','tradability','sellout_datetime','underlying_type'].map(k=>[k,i[k]]));
