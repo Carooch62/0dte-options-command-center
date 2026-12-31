@@ -297,6 +297,9 @@ test('owner projection removes private payloads and refuses expired quotes',asyn
  assert.equal(v.status,'VERIFIED_QUOTE_FOR_REVIEW');
  assert(!JSON.stringify(v).includes('synthetic-secret'));assert(!JSON.stringify(v).includes('synthetic-account'));
  assert.deepEqual(projectOwnerQuoteReview(r,r.valid_until),{status:'QUOTE_COVERAGE_INCOMPLETE'});
+ const pastWindow={...r,valid_until:PILOT.closes+60000};
+ assert.equal(projectOwnerQuoteReview(pastWindow,PILOT.closes-5000).valid_for_ms,5000);
+ assert.deepEqual(projectOwnerQuoteReview(pastWindow,PILOT.closes),{status:'QUOTE_COVERAGE_INCOMPLETE'});
  assert.deepEqual(projectOwnerQuoteReview({...r,suggestion:{...r.suggestion,bid:NaN}},now),{status:'QUOTE_COVERAGE_INCOMPLETE'});
  const no=projectOwnerQuoteReview({status:'TECHNICAL_PASS_NO_FILTER_MATCH',checked:2,suggestion:r.suggestion},now);
  assert.equal(no.status,'TECHNICAL_PASS_NO_FILTER_MATCH');assert.equal(no.suggestion,undefined);
