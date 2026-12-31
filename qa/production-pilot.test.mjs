@@ -335,13 +335,13 @@ test('owner page makes one explicit request and clears an expired quote',async()
  timer.fn();assert.match(out.textContent,/expired/);assert.equal(requests,1);
 });
 
-test('one owner review is limited to the approved afternoon window',()=>{
- assert.equal(deployedPilot.enabled,true);
+test('owner review is disabled even inside its former window',()=>{
+ assert.equal(deployedPilot.enabled,false);
  assert.equal(deployedPilot.id,'owner-quote-review-20261231-v3');
  assert.equal(deployedPilot.opens,Date.parse('2026-12-31T20:00:00Z'));
  assert.equal(deployedPilot.closes,Date.parse('2026-12-31T20:35:00Z'));
  assert.equal(deployedOpen(deployedPilot.opens-1),false);
- assert.equal(deployedOpen(deployedPilot.opens),true);
- assert.equal(deployedOpen(deployedPilot.closes-1),true);
+ assert.equal(deployedOpen(deployedPilot.opens),false);
+ assert.equal(deployedOpen(deployedPilot.closes-1),false);
  assert.equal(deployedOpen(deployedPilot.closes),false);
 });
