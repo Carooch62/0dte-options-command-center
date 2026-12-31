@@ -300,6 +300,8 @@ test('owner projection removes private payloads and refuses expired quotes',asyn
  const pastWindow={...r,valid_until:PILOT.closes+60000};
  assert.equal(projectOwnerQuoteReview(pastWindow,PILOT.closes-5000).valid_for_ms,5000);
  assert.deepEqual(projectOwnerQuoteReview(pastWindow,PILOT.closes),{status:'QUOTE_COVERAGE_INCOMPLETE'});
+ for(const valid_until of [Infinity,NaN,String(r.valid_until),null])
+  assert.deepEqual(projectOwnerQuoteReview({...r,valid_until},now),{status:'QUOTE_COVERAGE_INCOMPLETE'});
  assert.deepEqual(projectOwnerQuoteReview({...r,suggestion:{...r.suggestion,bid:NaN}},now),{status:'QUOTE_COVERAGE_INCOMPLETE'});
  const no=projectOwnerQuoteReview({status:'TECHNICAL_PASS_NO_FILTER_MATCH',checked:2,suggestion:r.suggestion},now);
  assert.equal(no.status,'TECHNICAL_PASS_NO_FILTER_MATCH');assert.equal(no.suggestion,undefined);
