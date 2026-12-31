@@ -150,3 +150,30 @@ test('broker failures do not expose provider bodies or secrets',async()=>{
  assert.deepEqual(r,{status:'BROKER_AUTHORIZATION_REQUIRED',suggestion:null});
  assert(!JSON.stringify(r).includes('secret'));
 });
+
+test('Worker-compatible fetch blocks redirects before forwarding provider credentials',async()=>{
+ const url='https://0dte-options-command-center.h69htk56cq.workers.dev/private/production-suggestion';
+ for(const target of ['publication','alpaca']){
+  const f=fixture(),seen=[];
+  const request=new Request(url,{method:'POST',headers:{Origin:new URL(url).origin,
+   'X-Requested-With':'ProductionSuggestionReview'},body:JSON.stringify(input)});
+  const env={PRODUCTION_SUGGESTION_ROUTE_ENABLED:'true',ROBINHOOD_HOSTED_QUOTES_APPROVED:'true',
+   ALPACA_KEY_ID:'test-key',ALPACA_SECRET_KEY:'test-secret'};
+  const fetcher=async (u,options)=>{
+   const req=new Request(u,options);seen.push({url:req.url,redirect:req.redirect});
+   assert.equal(req.redirect,'manual');
+   if((target==='publication'&&req.url.startsWith('https://raw.githubusercontent.com/'))||
+      (target==='alpaca'&&req.url.startsWith('https://paper-api.alpaca.markets/')))
+    return new Response(null,{status:307,headers:{Location:'https://example.invalid/credential-sink'}});
+   if(req.url.startsWith('https://raw.githubusercontent.com/'))return Response.json(await f.env.readPublication());
+   throw Error('unexpected destination');
+  };
+  const response=await handleProductionSuggestion(request,env,{verifyOwner:async()=>true,
+   openBroker:f.env.openBroker,fetcher,now:clock});
+  const body=await response.json();
+  assert.equal(body.status,target==='publication'?'SCAN_UNAVAILABLE':'DISCOVERY_INCOMPLETE');
+  assert.equal(body.suggestion,null);assert.equal(response.headers.get('Location'),null);
+  assert(seen.every(x=>x.redirect==='manual'&&!x.url.includes('example.invalid')));
+  assert(!f.calls.includes('open'));
+ }
+});
