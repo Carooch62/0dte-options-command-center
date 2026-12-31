@@ -33,8 +33,8 @@ id = "c141007029b0432abe871df0e27c3bdf"
 ALPACA_INDICATIVE_ENABLED = "true"
 ROBINHOOD_FILL_LOOKUP_ENABLED = "false"
 FAST_SCAN_ENABLED = "false"
-ROBINHOOD_UNATTENDED_CONFIRMED = "true"
-WATCH_QUOTE_PILOT_ENABLED = "true"
+ROBINHOOD_UNATTENDED_CONFIRMED = "false"
+WATCH_QUOTE_PILOT_ENABLED = "false"
 WATCH_VERIFIED_ALERTS_ENABLED = "false"
 
 # Branch previews intentionally have no brokerage storage or private connection.
