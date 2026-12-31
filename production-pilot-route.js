@@ -38,7 +38,7 @@ export function projectOwnerQuoteReview(result,now){
  if(result?.status!=='SUGGESTION_FOR_REVIEW')return {
   status:typeof result?.status==='string'&&/^[A-Z_]{1,64}$/.test(result.status)?result.status:'QUOTE_COVERAGE_INCOMPLETE',...counts
  };
- const s=result.suggestion,until=result.valid_until;
+ const s=result.suggestion,until=Math.min(result.valid_until,PILOT.closes);
  const numeric=['strike','bid','ask','delta','theta','volume','spread','spread_pct','distance_pct','theta_decay_pct'];
  if(!Number.isFinite(now)||!Number.isFinite(until)||until<=now||!s||
     typeof s.contract_id!=='string'||!/^[A-Z][A-Z0-9.-]{0,9}\d{6}[CP]\d{8}$/.test(s.contract_id)||
