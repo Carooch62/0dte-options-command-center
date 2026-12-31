@@ -1,9 +1,9 @@
-// Proposed owner-initiated quote review. No scheduled or automatic calls.
-// One-shot owner review disabled after the approved attempt or window.
+// Owner-initiated quote review. No scheduled or automatic calls.
+// Single owner claim, hard expiry at 15:35 Eastern on Dec 31.
 export const PILOT=Object.freeze({
- enabled:false,id:'owner-quote-review-20261231-v2',
- opens:Date.parse('2026-12-31T17:30:00Z'),
- closes:Date.parse('2026-12-31T18:15:00Z'),
+ enabled:true,id:'owner-quote-review-20261231-v3',
+ opens:Date.parse('2026-12-31T20:00:00Z'),
+ closes:Date.parse('2026-12-31T20:35:00Z'),
  callback:'https://0dte-options-command-center.h69htk56cq.workers.dev/private/plaid/robinhood/callback'
 });
 export function pilotOpen(now=Date.now()){
