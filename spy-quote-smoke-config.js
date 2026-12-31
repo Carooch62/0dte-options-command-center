@@ -1,5 +1,5 @@
 export const SPY_SMOKE=Object.freeze({
- enabled:true,
+ enabled:false,
  id:'spy-option-transport-20261231-v1',
  origin:'https://0dte-options-command-center.h69htk56cq.workers.dev',
  path:'/private/plaid/robinhood/spy-quote-smoke',
