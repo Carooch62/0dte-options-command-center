@@ -1,10 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {PILOT,pilotOpen} from '../production-pilot-window.js';
-import {prepareProductionSuggestion,pilotCandidate} from '../production-quote-bridge.js';
-import {openPilotBroker,resolvePilotContracts} from '../production-pilot-broker.js';
-import {handleProductionPilot} from '../production-pilot-route.js';
-import {RobinhoodCoordinator} from '../robinhood-live.js';
+import {readFileSync,writeFileSync,mkdirSync,mkdtempSync,rmSync} from 'node:fs';
+import {dirname,join,resolve,relative,sep} from 'node:path';
+import {tmpdir} from 'node:os';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {PILOT as deployedPilot,pilotOpen as deployedOpen} from '../production-pilot-window.js';
+
+// Test the enabled path in an isolated copy even after the production window
+// is disabled. Never change the deployed configuration or use real providers.
+const sourceRoot=resolve(dirname(fileURLToPath(import.meta.url)),'..');
+const fixtureRoot=mkdtempSync(join(tmpdir(),'pilot-qa-'));
+process.once('exit',()=>rmSync(fixtureRoot,{recursive:true,force:true}));
+const copied=new Set();
+function copyModule(name){
+ const source=resolve(sourceRoot,name),rel=relative(sourceRoot,source);
+ if(rel.startsWith('..')||!/\.(?:js|mjs)$/.test(rel))throw Error('Invalid fixture module');
+ if(copied.has(rel))return;
+ copied.add(rel);
+ let body=readFileSync(source,'utf8');
+ if(rel==='production-pilot-window.js'){
+  if((body.match(/\benabled:(?:true|false)\b/g)||[]).length!==1)throw Error('Unexpected pilot config');
+  body=body.replace(/\benabled:(?:true|false)\b/,'enabled:true');
+ }
+ const target=join(fixtureRoot,rel);mkdirSync(dirname(target),{recursive:true});writeFileSync(target,body);
+ for(const match of body.matchAll(/(?:\bfrom\s*|\bimport\s*)['"](\.[^'"]+)['"]/g))
+  copyModule(relative(sourceRoot,resolve(dirname(source),match[1])));
+}
+for(const name of ['production-pilot-window.js','production-quote-bridge.js',
+ 'production-pilot-broker.js','production-pilot-route.js','robinhood-live.js','worker.js'])copyModule(name);
+const loadModule=name=>import(pathToFileURL(join(fixtureRoot,name)).href);
+const {PILOT,pilotOpen}=await loadModule('production-pilot-window.js');
+const {prepareProductionSuggestion,pilotCandidate}=await loadModule('production-quote-bridge.js');
+const {openPilotBroker,resolvePilotContracts}=await loadModule('production-pilot-broker.js');
+const {handleProductionPilot}=await loadModule('production-pilot-route.js');
+const {RobinhoodCoordinator}=await loadModule('robinhood-live.js');
+test('deployed window honors its actual enable flag and expiry',()=>{
+ assert.equal(deployedOpen(deployedPilot.opens),deployedPilot.enabled===true);
+ assert.equal(deployedOpen(deployedPilot.closes),false);
+});
 
 const now=PILOT.opens+120000,clock=()=>now;
 const id1='11111111-1111-4111-8111-111111111111',id2='22222222-2222-4222-8222-222222222222';
@@ -231,7 +264,7 @@ test('complete fresh books without a filter match are technical evidence only',a
 
 
 test('pilot uses the existing private Robinhood route prefix and fails closed without Access',async()=>{
- const {default:worker}=await import('../worker.js');
+ const {default:worker}=await loadModule('worker.js');
  const env={ROBINHOOD_CONNECTION_ENABLED:'true',ROBINHOOD_REDIRECT_URI:PILOT.callback,
   ROBINHOOD_CLIENT_ID:'synthetic',ALPACA_KEY_ID:'synthetic',ALPACA_SECRET_KEY:'synthetic',
   ROBINHOOD_COORDINATOR:{}};
@@ -246,3 +279,4 @@ test('pilot uses the existing private Robinhood route prefix and fails closed wi
   assert.equal(retired.status,404);assert.equal(network,0);
  }finally{Date.now=real;globalThis.fetch=originalFetch;}
 });
+
