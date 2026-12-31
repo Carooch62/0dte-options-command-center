@@ -16,7 +16,7 @@ function fixture(){
   ticker:'AMD',direction:'UP',mode:'today',discovered_at:'2026-12-30T16:59:10Z',contracts};
  const observations=contracts.map((c,n)=>{const id=n?id2:id1;return {
   scan_id:snapshot.scan_id,session_status:'open',received_at:'2026-12-30T16:59:58Z',
-  instrument:{id,chain_symbol:'AMD',expiration_date:c.expiry,type:c.side,strike_price:c.strike,state:'active',tradability:'tradable',
+  instrument:{id,chain_symbol:'AMD',expiration_date:c.expiry,type:c.side,strike_price:c.strike,underlying_type:'equity',state:'active',tradability:'tradable',
    trade_value_multiplier:'100',sellout_datetime:'2026-12-30T20:59:00Z'},
   quote:{instrument_id:id,updated_at:n?'2026-12-30T16:59:50Z':'2026-12-30T16:59:40Z',
    bid_price:n?.49:.48,ask_price:n?.50:.50,bid_size:10,ask_size:11,delta:n?.42:.40,theta:-.02,volume:100}
@@ -82,4 +82,16 @@ test('invalid filters and account-bearing packs are rejected',()=>{
 test('results are per stock, not a global winner, and do not mutate input',()=>{
  const x=fixture(),before=JSON.stringify(x);run(x);assert.equal(JSON.stringify(x),before);
  const y=fixture();y.ticker='XYZ';assert.equal(run(y).status,'SCAN_NOT_CURRENT');
+});
+test('non-equity, adjusted, or conflicting root metadata must never rank',()=>{
+ for(const mutate of [
+  i=>i.underlying_type='index',
+  i=>i.underlying_type=undefined,
+  i=>i.adjusted=true,
+  i=>i.root_symbol='OTHER',
+  i=>i.occ_symbol='AMD261230C00999000'
+ ]){
+  const x=fixture();mutate(x.pack.observations[0].instrument);
+  assert.equal(run(x).status,'QUOTE_COVERAGE_INCOMPLETE');
+ }
 });
