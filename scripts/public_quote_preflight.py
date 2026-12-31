@@ -62,13 +62,15 @@ def preflight(batch, health, now):
     flag(health_age is None or health_age < 0 or health_age > MAX_HEALTH_AGE.total_seconds(), "HEALTH_STALE_OR_INVALID_CLOCK")
     flag(generated is None or generated.astimezone(ET).date() != ny.date(), "BATCH_NOT_FROM_CURRENT_ET_DATE")
     flag(batch.get("market_session") != "OPEN", "BATCH_NOT_OPEN_SESSION")
-    flag(batch.get("format") != "candidate-identities-v1" or batch.get("selection_policy") != "published-research-screens-v1" or batch.get("environment") != "production", "INVALID_PRODUCTION_BATCH_METADATA")
+    pending_policy = batch.get("selection_policy") == "private-delta-handoff-v2"
+    flag(batch.get("format") != "candidate-identities-v1" or batch.get("selection_policy") not in ("published-research-screens-v1", "private-delta-handoff-v2") or batch.get("environment") != "production", "INVALID_PRODUCTION_BATCH_METADATA")
     flag(health.get("status") != "SUCCESS" or health.get("stage") != "VALIDATED", "SCANNER_PIPELINE_NOT_VALIDATED")
     flag(not batch.get("scan_id") or str(batch.get("scan_id")) != str(health.get("scan_id")), "HEALTH_BATCH_SCAN_ID_MISMATCH")
     flag(bool(health.get("core_missing")), "CORE_UNIVERSE_MISSING")
 
     candidates = batch.get("candidates")
     count = 0
+    pending_selected = 0
     invalid = False
     identities = set()
     tickers = {}
@@ -98,10 +100,20 @@ def preflight(batch, health, now):
                     or expiry < ny.date() or expiry > ny.date() + timedelta(days=14)):
                     invalid = True
                 identities.add(identity)
+                if pending_policy:
+                    delta_status = option.get("scanner_delta_status")
+                    if delta_status not in ("AWAITING_BROKER_DELTA", "PUBLISHED_DELTA_PASSED"):
+                        invalid = True
+                    pending_selected += int(delta_status == "AWAITING_BROKER_DELTA")
     flag(invalid or any(v > 2 for v in tickers.values()) or batch.get("max_per_ticker") != 2
          or batch.get("included_contracts") != count or not isinstance(batch.get("total_contracts"), int)
          or batch.get("total_contracts") < count or batch.get("qualifying_contracts") != batch.get("total_contracts")
          or batch.get("omitted_contracts") != batch.get("total_contracts") - count, "BATCH_CONTRACT_IDENTITY_OR_COVERAGE_INVALID")
+    if pending_policy:
+        pending = batch.get("pending_broker_delta_contracts")
+        total = batch.get("total_contracts")
+        flag(type(pending) is not int or type(total) is not int or not pending_selected <= pending <= total,
+             "BATCH_PENDING_DELTA_METADATA_INVALID")
     flag(count == 0, "NO_ELIGIBLE_CONTRACTS_FOR_PILOT")
 
     return {
@@ -111,13 +123,15 @@ def preflight(batch, health, now):
         "batch_age_seconds": round(batch_age, 1) if batch_age is not None else None,
         "health_age_seconds": round(health_age, 1) if health_age is not None else None,
         "selected_contract_count": count,
+        "selected_pending_broker_delta_count": pending_selected,
+        "provider_greeks_verified": False,
         "result": "READY_FOR_MANUAL_PRIVATE_CHECK" if not reasons else "NOT_READY",
         "blockers": sorted(set(reasons)),
         "private_robinhood_authorization_verified": False,
         "provider_bid_ask_freshness_verified": False,
         "executability_verified": False,
         "live_trading_ready": False,
-        "next_step": "If public checks pass, independently verify Cloudflare Access, Robinhood authorization, exact option metadata and fresh bid/ask using signed-in private Quotes page. Never use this public audit as trade admission.",
+        "next_step": "If public checks pass, independently verify Cloudflare Access, Robinhood authorization, exact option metadata, fresh bid/ask and signed delta/theta using signed-in private Quotes page. Never use this public audit as trade admission.",
     }
 
 

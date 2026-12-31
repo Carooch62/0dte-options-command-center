@@ -1,6 +1,10 @@
-import {candidateQuotes,providerBookEvidence} from './candidate-quotes.js';
+import {candidateQuotes,providerBookEvidence} from './candidate-quotes.js?v=20261208-evidence';
 import {quoteRequestTiming} from './quote-timing.js';
 import {safeRequestAttempts} from './private-request.js';
+const greekStatuses=new Set(['UNVERIFIED','DELTA_UNVERIFIED','DELTA_OUTSIDE_RANGE','THETA_UNVERIFIED','GREEKS_CHECK_PASSED']);
+export const requiresManualGreeks=snapshot=>snapshot?.selection_policy==='private-delta-handoff-v2';
+export const verifiedEvidence=quote=>quote.multiplier===100&&(!quote.quote_check||quote.quote_check==='QUOTE_CHECK_PASSED')&&
+ (!Object.hasOwn(quote,'greeks_status')||quote.greeks_status==='GREEKS_CHECK_PASSED');
 export const VALIDATION_MINUTES=Object.freeze([5,10,15]);
 const messages={
  CONFLICTING_QUOTE_OBSERVATIONS:'Conflicting quotes share the latest collection time. Refresh matched quotes; neither copy is accepted as evidence.',
@@ -17,6 +21,7 @@ const messages={
 };
 export function quoteDiagnostics(record){
  const result=providerBookEvidence(record);
+ if(greekStatuses.has(record?.greeks_status))result.greeks_status=record.greeks_status;
  if(Object.hasOwn(record,'metadata_multiplier'))result.metadata_multiplier=typeof record.metadata_multiplier==='number'&&Number.isFinite(record.metadata_multiplier)&&record.metadata_multiplier>0?record.metadata_multiplier:null;
  for(const key of ['delta','gamma','theta','vega','rho','implied_volatility','open_interest','volume']){
   const value=record?.[key];
@@ -33,18 +38,26 @@ export function quoteGuidance(row){
  return row.premium_status==='ABOVE_LIMIT'?'Live ask is above $0.30. This contract is outside the price limit; reload the batch or recheck later.':'Quote check passed and live ask is within $0.30. Setup and market-session checks remain separate.';
 }
 export function appendQuoteEvidence(snapshot,observations,history,now=Date.now()){
- const rows=candidateQuotes(snapshot,observations,now),next=[...history];
+ const manualGreeks=requiresManualGreeks(snapshot);
+ const rows=candidateQuotes(snapshot,observations,now,{manualGreeks}),next=[...history];
  for(const row of rows){
   if(!row.instrument_id)continue;
+  const conflict=row.reasons.includes('CONFLICTING_QUOTE_OBSERVATIONS');
+  const sameReceipt=p=>p.contract_id===row.contract&&Number.isFinite(Date.parse(row.received_at))&&Date.parse(p.received_at)===Date.parse(row.received_at);
+  if(manualGreeks&&conflict){
+   // A conflicting receipt never retains an arbitrary quote or opens an evidence clock.
+   for(let i=next.length-1;i>=0;i--)if(sameReceipt(next[i]))next.splice(i,1);
+  }
   if(!row.observed_at||!row.received_at)continue;
   // Only preserve Greeks attached to this identical quote response; independent Greek timestamps remain unknown.
-  const same=observations.find(x=>x.instrument?.id===row.instrument_id&&x.quote?.updated_at===row.observed_at&&x.received_at===row.received_at);
+  const same=!conflict&&observations.find(x=>x.instrument?.id===row.instrument_id&&x.quote?.updated_at===row.observed_at&&x.received_at===row.received_at);
   const greeks=Object.fromEntries(['delta','gamma','theta','vega','rho','implied_volatility','open_interest','volume'].filter(k=>same?.quote?.[k]!==undefined).map(k=>[k,same.quote[k]]));
   const record={contract_id:row.contract,observed_at:row.observed_at,received_at:row.received_at,
    bid:row.bid??null,ask:row.ask??null,source:'Robinhood Quotes',
-   multiplier:row.status==='QUOTE_CHECK_PASSED'?100:null,quote_check:row.status,
-   ...quoteDiagnostics({...providerBookEvidence(row),...greeks,metadata_multiplier:row.metadata_multiplier??null,quote_check_reasons:row.reasons})};
+   multiplier:row.status==='QUOTE_CHECK_PASSED'&&(!manualGreeks||row.greeks_status==='GREEKS_CHECK_PASSED')?100:null,quote_check:row.status,
+   ...quoteDiagnostics({...providerBookEvidence(row),...greeks,metadata_multiplier:row.metadata_multiplier??null,quote_check_reasons:row.reasons,greeks_status:row.greeks_status})};
   const timing=quoteRequestTiming(row.request_timing);if(Object.keys(timing).length)record.request_timing=timing;
+  if(manualGreeks&&!conflict&&next.some(p=>sameReceipt(p)&&p.quote_check_reasons?.includes('CONFLICTING_QUOTE_OBSERVATIONS')))continue;
   if(!next.some(p=>p.contract_id===record.contract_id&&p.observed_at===record.observed_at&&p.received_at===record.received_at))next.push(record);
  }
  if(next.length<=2000)return next;
@@ -52,21 +65,24 @@ export function appendQuoteEvidence(snapshot,observations,history,now=Date.now()
  const keep=new Set(),contracts=new Set();
  for(let index=0;index<next.length;index++){
   const quote=next[index];
-  if(quote.multiplier===100&&!contracts.has(quote.contract_id)){contracts.add(quote.contract_id);keep.add(index);}
+  if(verifiedEvidence(quote)&&!contracts.has(quote.contract_id)){contracts.add(quote.contract_id);keep.add(index);}
  }
  for(let index=next.length-1;index>=0&&keep.size<2000;index--)keep.add(index);
  return next.filter((_,index)=>keep.has(index));
 }
 export function quoteEvidenceInput(snapshot,history,now=new Date().toISOString(),attempts=[]){
- const entries=[],seen=new Set();
- for(const quote of history){if(quote.multiplier!==100||seen.has(quote.contract_id))continue;seen.add(quote.contract_id);entries.push({candidate_id:quote.contract_id,decision_at:quote.received_at,quote});}
- return {format:'shadow-outcome-input-v1',as_of:now,entries,observations:history,requests:safeRequestAttempts(attempts),
+ const entries=[],seen=new Set(),manualGreeks=requiresManualGreeks(snapshot);
+ const evidence=manualGreeks?history.map(q=>q.greeks_status==='GREEKS_CHECK_PASSED'?q:{...q,multiplier:null,greeks_status:q.greeks_status??'UNVERIFIED'}):history;
+ for(const quote of evidence){if(!verifiedEvidence(quote)||seen.has(quote.contract_id))continue;seen.add(quote.contract_id);entries.push({candidate_id:quote.contract_id,decision_at:quote.received_at,quote});}
+ return {format:'shadow-outcome-input-v1',as_of:now,entries,observations:evidence,requests:safeRequestAttempts(attempts),
   scanner_context:{scan_id:snapshot?.scan_id??null,generated_at:snapshot?.generated_at??null,packet_id:snapshot?.packet_id??null,captured_at:snapshot?.captured_at??null},
   limitations:['Private browser-local observations, exported only on request. No account or holdings data.',
    'Decision cutoff is first passing quote receipt, not the earlier scanner timestamp.',
    'Quotes are not executions; observations are collected only when you request refresh.',
    'Optional bid_size and ask_size are provider-displayed contracts at the original quote timestamp; zero means no displayed size and missing means unknown. mark_price is a provider mark, not an independent pricing benchmark. These fields do not change quote checks.',
-   'multiplier is set only for passing quote checks; metadata_multiplier and quote_check_reasons are diagnostic evidence, not eligibility.',
+   'Manual delta handoff entries require matching book, delta and theta checks. Book-only diagnostics do not start the verified clock.',
+   'Both provider and receipt timestamps must land in the capture window. Quote checks do not establish setup eligibility.',
+   'metadata_multiplier and quote_check_reasons are diagnostic evidence, not eligibility.',
    'At most 2000 observations retained; tab recovery expires after 24 hours. Export for durable retention.'],
   validation_policy:{horizons_minutes:VALIDATION_MINUTES,window_tolerance_seconds:60,entry:'ask',exit:'bid'}};
 }
@@ -85,8 +101,11 @@ export function scannerFromEvidencePacket(packet){
 export function captureWindows(history,now=Date.now()){
  return quoteEvidenceInput(null,history).entries.flatMap(entry=>VALIDATION_MINUTES.map(minutes=>{
   const target=Date.parse(entry.decision_at)+minutes*60000,closes=target+60000;
-  const samples=history.filter(q=>q.contract_id===entry.candidate_id&&Date.parse(q.observed_at)>=target&&Date.parse(q.observed_at)<=closes&&Date.parse(q.received_at)<=now);
-  const captured=samples.some(q=>q.multiplier===100&&(!q.quote_check||q.quote_check==='QUOTE_CHECK_PASSED'));
+  const samples=history.filter(q=>{
+   const observed=Date.parse(q.observed_at),received=Date.parse(q.received_at);
+   return q.contract_id===entry.candidate_id&&observed>=target&&observed<=closes&&received>=observed&&received<=Math.min(closes,now);
+  });
+  const captured=samples.some(verifiedEvidence);
   const state=captured?'CAPTURED':now>closes?'MISSING':now>=target?'OPEN':'UPCOMING';
   const received=history.filter(q=>q.contract_id===entry.candidate_id&&Date.parse(q.received_at)>=target&&Date.parse(q.received_at)<=Math.min(closes,now));
   const reasons=[...new Set(samples.flatMap(q=>quoteDiagnostics(q).quote_check_reasons||[]))];

@@ -44,9 +44,10 @@ def audit(snapshot, batch):
     if generated.utcoffset() is None:
         raise ValueError('Source clock needs a timezone')
     counts, seen, ranked, conflicts, raw_failures = Counter(), {}, [], [], []
-    screens = ('quote_valid', 'near_atm', 'delta_ok', 'usable_spread')
+    pending_policy = batch.get('selection_policy') == 'private-delta-handoff-v2'
+    screens = ('quote_valid', 'near_atm', 'usable_spread')
     relevant = ('contract_id', 'ask', 'bid', 'volume', 'dte', 'delta', 'delta_verified',
-                'greeks_verified', 'contract_score') + screens
+                'greeks_verified', 'contract_score', 'delta_ok') + screens
     for row in snapshot['candidates']:
         options = list(row.get('options', []))
         for group in row.get('expiry_groups', {}).values():
@@ -71,10 +72,13 @@ def audit(snapshot, batch):
                 continue
             counts['price_qualifying_contracts'] += 1
             dte, volume = option.get('dte'), numeric(option.get('volume'))
+            pending = (pending_policy and option.get('delta_ok') is False and option.get('greeks_verified') is False
+                       and option.get('delta_verified') is not True and numeric(option.get('delta')) == 0)
             if (any(option.get(k) is not True for k in screens) or volume is None or volume < 20
-                    or type(dte) is not int or not 0 <= dte <= 14):
+                    or type(dte) is not int or not 0 <= dte <= 14 or (option.get('delta_ok') is not True and not pending)):
                 continue
             counts['qualifying_contracts'] += 1
+            counts['pending_broker_delta_contracts'] += int(pending)
             # Cross-check published passes against raw numeric evidence, independently.
             bid, delta, price = numeric(option.get('bid')), numeric(option.get('delta')), numeric(row.get('price'))
             failures = []
@@ -85,7 +89,7 @@ def audit(snapshot, batch):
                     failures.append('spread')
             if price is None or price <= 0 or abs(key[3] - price) / price * 100 > 3:
                 failures.append('strike_distance')
-            if (delta is None or not .30 <= abs(delta) <= .50 or
+            if not pending and (delta is None or not .30 <= abs(delta) <= .50 or
                     (delta > 0) != (key[2] == 'call') or
                     not option.get('delta_verified', option.get('greeks_verified'))):
                 failures.append('delta')
@@ -94,25 +98,29 @@ def audit(snapshot, batch):
             if failures:
                 raw_failures.append({'identity': list(key), 'checks': failures})
             score = numeric(option.get('contract_score'))
-            accepted.append((score if score is not None else -math.inf, key, option, ask))
-        ranked.extend(sorted(accepted, key=lambda record: record[0], reverse=True))
+            accepted.append((pending, score if score is not None else -math.inf, key, option, ask))
+        ranked.extend(sorted(accepted, key=lambda record: (record[0], -record[1])))
     selected, omitted, per_ticker = [], [], Counter()
-    for _, key, option, ask in ranked:
+    for pending, _, key, option, ask in ranked:
         if len(selected) == 20 or per_ticker[key[0]] == 2:
             omitted.append({'identity': list(key), 'reason': 'BATCH_CAP' if len(selected) == 20 else 'TICKER_CAP'})
             continue
         per_ticker[key[0]] += 1
         selected.append({'ticker': key[0], 'options': [{
             'contract_id': option.get('contract_id') or f'{key[0]} {key[3]:g} {key[2]} {key[1]}',
-            'ticker': key[0], 'expiry': key[1], 'side': key[2], 'strike': key[3], 'scanner_ask': ask}]})
+            'ticker': key[0], 'expiry': key[1], 'side': key[2], 'strike': key[3], 'scanner_ask': ask,
+            **({'scanner_delta_status': 'AWAITING_BROKER_DELTA' if pending else 'PUBLISHED_DELTA_PASSED'} if pending_policy else {})}]})
     expected = {k: counts[k] for k in ('scanned_contracts', 'price_qualifying_contracts', 'qualifying_contracts')}
     expected.update(research_rejected_contracts=counts['price_qualifying_contracts']-counts['qualifying_contracts'],
                     total_contracts=counts['qualifying_contracts'], included_contracts=len(selected),
                     omitted_contracts=counts['qualifying_contracts']-len(selected), max_per_ticker=2,
                     generated_at=snapshot['generated_at'], scan_id=snapshot.get('scan_id'),
                     market_session=snapshot.get('market_session'), format='candidate-identities-v1',
-                    selection_policy='published-research-screens-v1', environment='production',
+                    selection_policy='private-delta-handoff-v2' if pending_policy else 'published-research-screens-v1',
+                    environment='production',
                     source='main / market-dashboard.json', ranking_effect='NONE', candidates=selected)
+    if pending_policy:
+        expected['pending_broker_delta_contracts'] = counts['pending_broker_delta_contracts']
     mismatches = [key for key, value in expected.items() if batch.get(key) != value]
     return {'status': 'PASS' if not (mismatches or conflicts or raw_failures) else 'FAIL',
             'scan_id': snapshot.get('scan_id'), 'generated_at': snapshot['generated_at'],

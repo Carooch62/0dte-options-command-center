@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {projectCandidates} from '../private-candidates.js';
 import {candidateQuotes} from '../candidate-quotes.js';
 import {validateRobinhoodPack} from '../robinhood-review.js';
 import {quoteGuidance,appendQuoteEvidence,quoteEvidenceInput,scannerFromEvidencePacket,validationTiming} from '../quote-evidence.js';
@@ -215,3 +216,38 @@ test('successful staging replacement clears captured history only after validati
  await h.get('load-scanner').onclick();const after=JSON.parse(h.storage.get(SESSION_KEY));assert.deepEqual(after.history,[]);assert.deepEqual(after.observations,[]);assert.equal(h.get('refresh').disabled,true);
 });
 
+
+test('pending public delta cannot appear in verified-only results without fresh exact broker Greeks',async()=>{
+ const id='bbdbf613-f3e0-4f68-9cc7-fc090ca84e24',now=new Date().toISOString(),expiry='2027-01-15';
+ const batch=projectCandidates({generated_at:now,scan_id:'regression',candidates:[{ticker:'SPY',options:[{strike:100,expiry,side:'call',ask:.20,dte:2,quote_valid:true,near_atm:true,usable_spread:true,volume:20,delta_ok:false,delta:0,greeks_verified:false}]}]},{manualDeltaHandoff:true});
+ const h=await harness([Response.json({snapshot:batch})],new Map(),false);
+ await h.get('load-current').onclick();
+ assert.equal(h.get('rows').children.length,1);
+ h.get('verified-only').checked=true;
+ h.get('verified-only').onchange();
+ assert.equal(h.get('rows').children.length,0);
+ const instrument={id,chain_symbol:'SPY',strike_price:100,type:'call',expiration_date:expiry,trade_value_multiplier:100,state:'active',tradability:'tradable',sellout_datetime:'2099-01-01T00:00:00Z'};
+ const quote={instrument_id:id,bid_price:'.19',ask_price:'.20',updated_at:now};
+ const book=(q,i)=>({instrument:{...instrument,...i},quote:{...quote,...q},received_at:now});
+ const load=observations=>h.load('research',{format:'robinhood-research-v1',retrieved_at:now,accounts:[],bars:[],observations});
+ for(const observations of [
+  [book({theta:'-.02'})],
+  [book({delta:'.40'})],
+  [book({delta:'-.40',theta:'-.02'})],
+  [book({delta:'.10',theta:'-.02'})],
+  [book({delta:'.40',theta:'-.02'},{strike_price:101})],
+  [book({delta:'.40',theta:'-.02'},{expiration_date:'2027-01-16'})],
+  [book({delta:'.40',theta:'-.02',updated_at:new Date(Date.parse(now)-61000).toISOString()})],
+  [book({delta:'.40',theta:'-.02'}),book({delta:'.41',theta:'-.02'})],
+ ]){
+  await load(observations);
+  assert.equal(h.get('rows').children.length,0);
+ }
+ const disagreement=[book({delta:'.40',theta:'-.02'}),book({delta:'.41',theta:'-.02'})];
+ assert.equal(candidateQuotes(batch,disagreement)[0].status,'QUOTE_CHECK_PASSED','the automated book-only response stays unchanged');
+ await load([book({delta:'.40',theta:'-.02'})]);
+ assert.equal(h.get('rows').children.length,1);
+ assert.match(h.get('rows').children[0].children[5].textContent,/Not evaluated/);
+ assert.match(h.get('quote-summary').textContent,/1 within budget with fresh broker delta and theta/);
+ assert.equal(h.calls.length,1,'only explicit batch load; no broker request was triggered by import');
+});
