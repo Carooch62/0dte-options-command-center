@@ -12,7 +12,7 @@ export class PositionExitMonitor {
 import {handleRobinhood} from './robinhood-live.js';
 export {RobinhoodCoordinator} from './robinhood-live.js';
 import {handleShadowResearch} from './shadow-research.js';
-import {handlePlaid,scheduledPlaidSync} from './plaid-sync.js';
+import {handlePlaid,scheduledPlaidSync,verifyAccess} from './plaid-sync.js';
 import {handleWatchService,scheduledWatchCheck} from './watch-service.js';
 import {runWatchQuotePilot} from './watch-quote-pilot.js';
 export async function runCoordinatedQuotePilot(env){
@@ -22,6 +22,22 @@ export async function runCoordinatedQuotePilot(env){
  const response=await owner.fetch('https://credentials/pilot',{method:'POST'});
  if(!response.ok)return {status:'verification-failed'};
  return response.json();
+}
+// Owner-only, read-only route probe. Never touches brokerage credentials or quotes.
+const ROUTE_DIAGNOSTIC_PATH='/private/plaid/robinhood/route-diagnostic';
+const ROUTE_DIAGNOSTIC_ORIGIN='https://0dte-options-command-center.h69htk56cq.workers.dev';
+const ROUTE_DIAGNOSTIC_REVISION='rh-route-diagnostic-20261231-v1';
+async function routeDiagnostic(request,env){
+  const url=new URL(request.url);
+  const headers={'Cache-Control':'private, no-store','X-Route-Revision':ROUTE_DIAGNOSTIC_REVISION,
+    'X-Content-Type-Options':'nosniff'};
+  if(url.origin!==ROUTE_DIAGNOSTIC_ORIGIN||url.pathname!==ROUTE_DIAGNOSTIC_PATH||url.search)
+    return Response.json({ok:false,error:'Not found'},{status:404,headers:{'Cache-Control':'no-store'}});
+  if(request.method!=='GET')return Response.json({ok:false,error:'GET required'},{status:405,headers:{...headers,Allow:'GET'}});
+  let owner=false;
+  try{owner=await verifyAccess(request,env)===true;}catch{}
+  if(!owner)return Response.json({ok:false,status:'PRIVATE_SIGN_IN_REQUIRED'},{status:401,headers});
+  return Response.json({ok:true,route_revision:ROUTE_DIAGNOSTIC_REVISION},{headers});
 }
 const REPO = 'Carooch62/0dte-options-command-center';
 const WORKFLOW = 'market-scan.yml';
@@ -142,6 +158,7 @@ export default {
       if(url.pathname.startsWith('/private/')||url.pathname==='/refresh')return response({ok:false,error:'Private connections and scan requests are disabled in branch previews.'},403,request);
       if(url.pathname==='/health')return response({ok:true,environment:'preview',private_connections:false,scan_requests:false},200,request);
     }
+    if(url.pathname===ROUTE_DIAGNOSTIC_PATH)return routeDiagnostic(request,env);
     if(url.pathname==='/private/plaid/robinhood/production-pilot')return handleProductionPilot(request,env);
     if(url.pathname==='/private/plaid/indicative-estimates')return handleIndicativeEstimates(request,env);
     if(url.pathname.startsWith('/private/plaid/robinhood/')) {
