@@ -26,11 +26,15 @@ async function bodyJSON(request){
  const r=new Response(request.body,{headers:{'Content-Type':'application/json'}});
  return boundedJSON(r,2048);
 }
-function configured(env){
- return env.APP_ENV!=='preview'&&env.ROBINHOOD_CONNECTION_ENABLED==='true'&&
-  env.ROBINHOOD_REDIRECT_URI===PILOT.callback&&!!env.ROBINHOOD_CLIENT_ID&&
-  !!env.ROBINHOOD_COORDINATOR&&!!env.ALPACA_KEY_ID&&!!env.ALPACA_SECRET_KEY;
+// Presence-only checks for the owner diagnostic. Never return binding values.
+export function productionPilotConfiguration(env={}){
+ const checks={production:env.APP_ENV!=='preview',connection_flag:env.ROBINHOOD_CONNECTION_ENABLED==='true',
+  callback:env.ROBINHOOD_REDIRECT_URI===PILOT.callback,client:!!env.ROBINHOOD_CLIENT_ID,
+  coordinator:!!env.ROBINHOOD_COORDINATOR,market_data:!!env.ALPACA_KEY_ID&&!!env.ALPACA_SECRET_KEY};
+ const missing=Object.keys(checks).filter(k=>!checks[k]);
+ return {ready:missing.length===0,missing};
 }
+function configured(env){return productionPilotConfiguration(env).ready;}
 // Project only the evaluated leader. Never expose provider payloads, tokens or accounts.
 export function projectOwnerQuoteReview(result,now){
  const counts={...(Number.isSafeInteger(result?.checked)&&result.checked>0?{checked:result.checked}:{}),

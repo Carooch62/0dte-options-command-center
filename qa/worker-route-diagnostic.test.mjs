@@ -5,7 +5,7 @@ import worker from '../worker.js';
 
 const origin='https://0dte-options-command-center.h69htk56cq.workers.dev';
 const path='/private/plaid/robinhood/route-diagnostic';
-const revision='rh-route-diagnostic-20261231-v1';
+const revision='rh-route-diagnostic-20261231-v2';
 const request=(suffix='',options={})=>new Request(origin+path+suffix,options);
 let outboundAttempts=0;
 const noNetwork=()=>{outboundAttempts++;throw Error('Unexpected outbound request');};
@@ -59,13 +59,22 @@ test('real owner verification accepts only the signed identity and calls only Ac
   const signed=await token({});
   const call=async jwt=>worker.fetch(request('',{headers:{'Cf-Access-Jwt-Assertion':jwt}}),env);
   const ok=await call(signed);assert.equal(ok.status,200);
-  assert.deepEqual(await ok.json(),{ok:true,route_revision:revision});
+  const body=await ok.json();
+  assert.deepEqual(body,{ok:true,route_revision:revision,pilot:{enabled:false,window_open:false,configuration_ready:false,
+   missing_configuration:['connection_flag','callback','client','coordinator','market_data']}});
+  const readyEnv={...env,ROBINHOOD_CONNECTION_ENABLED:'true',ROBINHOOD_REDIRECT_URI:PILOT.callback,
+   ROBINHOOD_CLIENT_ID:'synthetic-client',ROBINHOOD_COORDINATOR:{},
+   ALPACA_KEY_ID:'synthetic-key',ALPACA_SECRET_KEY:'synthetic-secret'};
+  const ready=await worker.fetch(request('',{headers:{'Cf-Access-Jwt-Assertion':signed}}),readyEnv);
+  const readyBody=await ready.json();
+  assert.deepEqual(readyBody.pilot,{enabled:false,window_open:false,configuration_ready:true,missing_configuration:[]});
+  assert(!JSON.stringify(readyBody).includes('synthetic'));
   for(const changes of [{aud:['wrong']},{email:'other@example.invalid'},{exp:now-1},{iss:'https://other.invalid'}]){
    assert.equal((await call(await token(changes))).status,401);
   }
   const parts=signed.split('.');const sig=Buffer.from(parts[2],'base64url');sig[0]^=1;
   assert.equal((await call(parts[0]+'.'+parts[1]+'.'+sig.toString('base64url'))).status,401);
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,3);
  }finally{globalThis.fetch=previous;}
 });
 
