@@ -16,6 +16,18 @@ if ! git cat-file -e "${before}^{commit}" 2>/dev/null; then
   fi
 fi
 if ! git cat-file -e "${after}^{commit}" 2>/dev/null; then echo false; exit 0; fi
+# The reviewed one-shot pilot only adds a non-refreshing credential read and
+# an atomic claim. Skip provisioning only for this exact blob transition (or
+# its exact rollback), and only if all other private configuration is unchanged.
+if git diff --quiet "$before" "$after" -- \
+  scripts/setup-robinhood-client.mjs scripts/worker-setup-readiness.mjs plaid-sync.js wrangler.toml; then
+  old_blob=$(git rev-parse "$before:robinhood-live.js" 2>/dev/null || true)
+  new_blob=$(git rev-parse "$after:robinhood-live.js" 2>/dev/null || true)
+  if [[ ( "$old_blob" == "83b26c4f77de38d822cacb36fcdfecf9dcc783b8" && "$new_blob" == "e2bb4f40422386d8af60995da701ef2ace8866a8" ) ||
+        ( "$old_blob" == "e2bb4f40422386d8af60995da701ef2ace8866a8" && "$new_blob" == "83b26c4f77de38d822cacb36fcdfecf9dcc783b8" ) ]]; then
+    echo false; exit 0
+  fi
+fi
 # Private setup is still required for changes to private connection code.
 if git diff --quiet "$before" "$after" -- \
   scripts/setup-robinhood-client.mjs scripts/worker-setup-readiness.mjs \

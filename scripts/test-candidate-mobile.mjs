@@ -46,7 +46,7 @@ try{
  await page.getByText('This loader requires the staging environment.',{exact:false}).waitFor();
  assert.equal(await page.locator('#rows tr').count(),1,'failed staging load must preserve the prior cohort');
  // Validate the automatic private workflow using sanitized synthetic responses.
- const now=await page.evaluate(()=>new Date().toISOString()),id='22222222-2222-2222-2222-222222222222',contract={ticker:'TEST',strike:100,side:'call',expiry:'2099-01-01'};
+ const now=await page.evaluate(()=>new Date(Date.now()-5000).toISOString()),id='22222222-2222-2222-2222-222222222222',contract={ticker:'TEST',strike:100,side:'call',expiry:'2099-01-01'};
  await page.route('**/private/plaid/robinhood/candidates',r=>r.fulfill({json:{snapshot:{generated_at:now,included_contracts:1,total_contracts:1,qualifying_contracts:1,omitted_contracts:0,candidates:[{ticker:'TEST',options:[{...contract,contract_id:'TEST20990101C00100000'}]}]}}}));
  await page.route('**/private/plaid/robinhood/resolve',r=>r.fulfill({json:{results:[{contract,status:'EXACT_METADATA_MATCH',instrument:{id,chain_symbol:'TEST',strike_price:100,type:'call',expiration_date:'2099-01-01',state:'active',tradability:'tradable',trade_value_multiplier:100,sellout_datetime:'2099-01-01T19:45:00Z'}}]}}));
  await page.route('**/private/plaid/robinhood/quotes',async r=>r.fulfill({json:{received_at:await page.evaluate(()=>new Date().toISOString()),request_timing:{setup_ms:60,quote_ms:40,worker_ms:105,setup_reused:false,setup_mode:'stateless',setup_cache_status:'miss'},observations:[{quote:{instrument_id:id,bid_price:'.30',ask_price:'.31',bid_size:0,ask_size:7,mark_price:'.305',updated_at:now}}]}}));
@@ -70,7 +70,7 @@ try{
  const downloadPromise=page.waitForEvent('download');
  await page.getByRole('button',{name:'Export private quote observations',exact:true}).click();
  const download=await downloadPromise,exported=JSON.parse(await readFile(await download.path(),'utf8'));
- assert.equal(exported.entries.length,1);
+ assert.equal(exported.entries.length,1,JSON.stringify(exported.observations));
  assert.ok(await page.getByRole('button',{name:'Export quotes for brokerage review',exact:true}).isEnabled());
  const quoteOnlyDownload=page.waitForEvent('download');
  await page.getByRole('button',{name:'Export quotes for brokerage review',exact:true}).click();
