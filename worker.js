@@ -1,3 +1,4 @@
+import {handleProductionSuggestion} from './production-suggestion-route.js';
 import {handleIndicativeEstimates} from './private-indicative-estimates.js';
 import {blockingScanRun} from './scan-queue.js';
 // Keep the already-created Durable Object class exported during the November 18 rollback.
@@ -7,10 +8,10 @@ export class PositionExitMonitor {
   async fetch() { return Response.json({ok:false,error:'Position monitoring is unavailable in this rollback.'},{status:503}); }
   async alarm() { /* Historical pending alarms stop without changing stored plans. */ }
 }
-import {handleRobinhood} from './robinhood-live.js';
+import {handleRobinhood,openAuthorizedSuggestionBroker} from './robinhood-live.js';
 export {RobinhoodCoordinator} from './robinhood-live.js';
 import {handleShadowResearch} from './shadow-research.js';
-import {handlePlaid,scheduledPlaidSync} from './plaid-sync.js';
+import {handlePlaid,scheduledPlaidSync,verifyAccess} from './plaid-sync.js';
 import {handleWatchService,scheduledWatchCheck} from './watch-service.js';
 import {runWatchQuotePilot} from './watch-quote-pilot.js';
 export async function runCoordinatedQuotePilot(env){
@@ -140,6 +141,7 @@ export default {
       if(url.pathname.startsWith('/private/')||url.pathname==='/refresh')return response({ok:false,error:'Private connections and scan requests are disabled in branch previews.'},403,request);
       if(url.pathname==='/health')return response({ok:true,environment:'preview',private_connections:false,scan_requests:false},200,request);
     }
+    if(url.pathname==='/private/production-suggestion')return handleProductionSuggestion(request,env,{verifyOwner:verifyAccess,openBroker:openAuthorizedSuggestionBroker});
     if(url.pathname==='/private/plaid/indicative-estimates')return handleIndicativeEstimates(request,env);
     if(url.pathname.startsWith('/private/plaid/robinhood/')) {
       try{return await handleRobinhood(request,env)}catch{return response({ok:false,error:'Private Robinhood service unavailable'},502,request)}

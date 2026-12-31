@@ -9,6 +9,16 @@ import {reviewAccount,projectFillLookup} from './private-fill-lookup.js';
 const MCP='https://agent.robinhood.com/mcp/trading';
 const ISSUER=MCP;
 const TOKEN='https://api.robinhood.com/oauth2/token/';
+// Never forward OAuth bodies, bearer tokens, or MCP session headers through
+// redirects. Manual mode also works with the current Worker compatibility date.
+async function fetchRobinhoodPrivate(url,options){
+ const response=await fetch(url,{...options,redirect:'manual'});
+ if(response.status>=300&&response.status<400){
+  try{await response.body?.cancel();}catch{}
+  throw Error('Robinhood redirect blocked');
+ }
+ return response;
+}
 const encoder=new TextEncoder(),decoder=new TextDecoder();
 const COOKIE='__Secure-rh-connect';
 const COOKIE_PATH='/private/plaid/robinhood/';
@@ -117,13 +127,13 @@ export class RobinhoodCoordinator {
   return Response.json({connection:saved&&saved.expires_at>Date.now()+15000?saved:null,authorization_present:!!saved,renewal_supported:!!saved?.refresh_token});
  });}
 }
-async function exchange(form){const response=await fetch(TOKEN,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(form),signal:AbortSignal.timeout(15000)});if(!response.ok)throw Object.assign(Error('Robinhood authorization failed; reconnect to retry'),{status:response.status,retry_ms:Math.max(60000,Math.min(3600000,(Number(response.headers.get('Retry-After'))||60)*1000))});const data=await response.json();if(typeof data.access_token!=='string'||!data.access_token||!Number.isFinite(Number(data.expires_in))||Number(data.expires_in)<=0||data.token_type?.toLowerCase()!=='bearer')throw Error('Invalid Robinhood authorization response');return {access_token:data.access_token,refresh_token:typeof data.refresh_token==='string'&&data.refresh_token?data.refresh_token:null,expires_at:Date.now()+Number(data.expires_in)*1000};}
+async function exchange(form){const response=await fetchRobinhoodPrivate(TOKEN,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(form),signal:AbortSignal.timeout(15000)});if(!response.ok)throw Object.assign(Error('Robinhood authorization failed; reconnect to retry'),{status:response.status,retry_ms:Math.max(60000,Math.min(3600000,(Number(response.headers.get('Retry-After'))||60)*1000))});const data=await response.json();if(typeof data.access_token!=='string'||!data.access_token||!Number.isFinite(Number(data.expires_in))||Number(data.expires_in)<=0||data.token_type?.toLowerCase()!=='bearer')throw Error('Invalid Robinhood authorization response');return {access_token:data.access_token,refresh_token:typeof data.refresh_token==='string'&&data.refresh_token?data.refresh_token:null,expires_at:Date.now()+Number(data.expires_in)*1000};}
 
 // The client cannot accept arbitrary MCP methods or tool names from the browser.
 const ALLOWED=new Set(['get_equity_quotes','get_option_quotes','get_option_chains','get_option_instruments','get_accounts','get_option_orders','get_option_positions']);
 export async function rpc(token,method,params={},session=null){
  if(!['initialize','tools/list','tools/call'].includes(method)||method==='tools/call'&&!ALLOWED.has(params.name))throw Error('Market-data operation required');
- const response=await fetch(MCP,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json',Accept:'application/json, text/event-stream',...(method!=='initialize'?{'MCP-Protocol-Version':'2025-03-26'}:{}),...(session?{'Mcp-Session-Id':session}:{})},body:JSON.stringify({jsonrpc:'2.0',id:crypto.randomUUID(),method,params}),signal:AbortSignal.timeout(15000)});
+ const response=await fetchRobinhoodPrivate(MCP,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json',Accept:'application/json, text/event-stream',...(method!=='initialize'?{'MCP-Protocol-Version':'2025-03-26'}:{}),...(session?{'Mcp-Session-Id':session}:{})},body:JSON.stringify({jsonrpc:'2.0',id:crypto.randomUUID(),method,params}),signal:AbortSignal.timeout(15000)});
  if(!response.ok)throw Object.assign(Error(response.status===401?'Robinhood connection expired; reconnect':'Robinhood quote service unavailable'),{status:response.status,retry_ms:Math.max(60000,Math.min(3600000,(Number(response.headers.get('Retry-After'))||60)*1000))});
  const raw=await response.text();if(raw.length>2000000)throw Error('Robinhood response too large');
  let message;
@@ -176,7 +186,7 @@ async function marketClient(token,required,authorizationExpiresAt){
  const setup=await marketSessions.get(cacheKey,authorizationExpiresAt,async()=>{
  const init=await rpc(token,'initialize',{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'0DTE Private Quotes',version:'1.1.0'}});
  if(init.result?.protocolVersion!=='2025-03-26')throw Error('Unsupported Robinhood protocol version');
- const ready=await fetch(MCP,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json',Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-03-26',...(init.session?{'Mcp-Session-Id':init.session}:{})},body:JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'}),signal:AbortSignal.timeout(15000)});
+ const ready=await fetchRobinhoodPrivate(MCP,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json',Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-03-26',...(init.session?{'Mcp-Session-Id':init.session}:{})},body:JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'}),signal:AbortSignal.timeout(15000)});
  if(!ready.ok)throw Error('Robinhood initialization failed');
  const found=new Set();let cursor,count=0;
  do{const listed=await rpc(token,'tools/list',cursor?{cursor}:{},init.session);for(const t of listed.result?.tools||[])found.add(t.name);cursor=listed.result?.nextCursor;if(++count>10)throw Error('Robinhood tool discovery incomplete');}while(cursor&&!required.every(n=>found.has(n)));
@@ -327,3 +337,16 @@ export async function persistQuoteEvidence(env,observations,context){
  return ownerRequest(env,'/evidence-write',{observations,context});
 }
 
+
+
+// Internal, owner-initiated suggestion route only. Never called by a timer.
+// A separate written hosted-use authorization is required; the flag is not
+// itself proof of consent and must not be enabled merely because OAuth works.
+export async function openAuthorizedSuggestionBroker(env) {
+ if(env.APP_ENV==='preview'||env.PRODUCTION_SUGGESTION_ROUTE_ENABLED!=='true'||
+    env.ROBINHOOD_HOSTED_QUOTES_APPROVED!=='true'||!configured(env))throw Error('Hosted use not approved');
+ const saved=await connection(env);
+ if(!saved||!Number.isFinite(saved.expires_at)||saved.expires_at<=Date.now()+120000)
+  throw Error('Authorization required');
+ return marketClient(saved.access_token,['get_option_chains','get_option_instruments','get_option_quotes'],saved.expires_at);
+}
