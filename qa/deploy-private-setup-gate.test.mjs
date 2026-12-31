@@ -54,3 +54,29 @@ test('shallow CI checkout fetches the before commit, and missing history fails c
   assert.equal(run('f'.repeat(40),head),'false','missing previous commit must not provision');
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test('only the exact scheduled quote shutdown skips private setup',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'pilot-shutdown-gate-'));
+ const git=(...args)=>execFileSync('git',args,{cwd:dir,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ const run=(before,after)=>{
+  const r=spawnSync('bash',[gate,'push',before,after],{cwd:dir,encoding:'utf8',timeout:10000});
+  assert.equal(r.status,0,r.stderr);return r.stdout.trim();
+ };
+ const beforeText='[vars]\nROBINHOOD_UNATTENDED_CONFIRMED = "true"\nWATCH_QUOTE_PILOT_ENABLED = "true"\nOTHER = "true"\n';
+ const off=beforeText.replaceAll(' = "true"',' = "false"').replace('OTHER = "false"','OTHER = "true"');
+ const commit=message=>{git('add','.');git('commit','-m',message);return git('rev-parse','HEAD');};
+ try{
+  git('init','-b','main');git('config','user.email','test@example.invalid');git('config','user.name','Synthetic Test');
+  await writeFile(join(dir,'wrangler.toml'),beforeText);const base=commit('base');
+  await writeFile(join(dir,'wrangler.toml'),off);const disabled=commit('disable pilot');
+  assert.equal(run(base,disabled),'false','exact shutdown does not configure credentials');
+  await writeFile(join(dir,'wrangler.toml'),off.replace('OTHER = "true"','OTHER = "false"'));
+  const extra=commit('other setting');assert.equal(run(base,extra),'true','extra changes require setup');
+  assert.equal(run(disabled,base),'true','re-enabling is not a shutdown');
+  await writeFile(join(dir,'wrangler.toml'),off);await writeFile(join(dir,'robinhood-live.js'),'changed');
+  const privateChange=commit('private code');assert.equal(run(base,privateChange),'true','private code still requires setup');
+  git('checkout','--detach',base);
+  await writeFile(join(dir,'wrangler.toml'),beforeText.replace('WATCH_QUOTE_PILOT_ENABLED = "true"','WATCH_QUOTE_PILOT_ENABLED = "false"'));
+  const partial=commit('partial');assert.equal(run(base,partial),'true','partial shutdown is not exempt');
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
