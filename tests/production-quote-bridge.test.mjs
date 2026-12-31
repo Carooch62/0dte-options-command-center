@@ -1,3 +1,4 @@
+import {rpc} from '../robinhood-live.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {prepareProductionSuggestion} from '../production-quote-bridge.js';
@@ -176,4 +177,16 @@ test('Worker-compatible fetch blocks redirects before forwarding provider creden
   assert(seen.every(x=>x.redirect==='manual'&&!x.url.includes('example.invalid')));
   assert(!f.calls.includes('open'));
  }
+});
+
+test('Robinhood RPC never follows redirects with a bearer token',async()=>{
+ const original=globalThis.fetch,requests=[];
+ try{
+  globalThis.fetch=async(url,options)=>{
+   const request=new Request(url,options);requests.push({url:request.url,redirect:request.redirect});
+   return new Response(null,{status:307,headers:{Location:'https://example.invalid/credential-sink'}});
+  };
+  await assert.rejects(rpc('synthetic-token','initialize'),/redirect blocked/);
+  assert.deepEqual(requests,[{url:'https://agent.robinhood.com/mcp/trading',redirect:'manual'}]);
+ }finally{globalThis.fetch=original;}
 });
