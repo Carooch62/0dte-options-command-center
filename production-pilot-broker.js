@@ -15,11 +15,12 @@ function resultData(result){
  for(const item of result?.content||[])if(item.type==='text'){try{const d=JSON.parse(item.text);return d.data??d;}catch{}}
  throw Error('Unsupported provider response');
 }
-export async function openPilotBroker(env,deadline,now=Date.now,fetcher=fetch){
+export async function openPilotBroker(env,deadline,now=Date.now,fetcher=fetch,tokenPath='/pilot-read-token'){
+ if(!['/pilot-read-token','/spy-smoke-read-token'].includes(tokenPath))throw Error('Invalid token path');
  check(now,deadline);
  if(!env.ROBINHOOD_COORDINATOR)throw Error('Existing connection required');
  const owner=env.ROBINHOOD_COORDINATOR.get(env.ROBINHOOD_COORDINATOR.idFromName('private-robinhood-owner'));
- const tokenResponse=await owner.fetch('https://credentials/pilot-read-token',{method:'POST'});
+ const tokenResponse=await owner.fetch('https://credentials'+tokenPath,{method:'POST'});
  check(now,deadline);
  if(!tokenResponse.ok)throw Error('Existing connection required');
  const saved=await tokenResponse.json();
