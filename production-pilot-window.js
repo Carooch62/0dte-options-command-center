@@ -1,7 +1,7 @@
 // Owner-initiated quote review. No scheduled or automatic calls.
-// Single owner claim, hard expiry at 15:35 Eastern on Dec 31.
+// Afternoon owner review disabled.
 export const PILOT=Object.freeze({
- enabled:true,id:'owner-quote-review-20261231-v3',
+ enabled:false,id:'owner-quote-review-20261231-v3',
  opens:Date.parse('2026-12-31T20:00:00Z'),
  closes:Date.parse('2026-12-31T20:35:00Z'),
  callback:'https://0dte-options-command-center.h69htk56cq.workers.dev/private/plaid/robinhood/callback'
