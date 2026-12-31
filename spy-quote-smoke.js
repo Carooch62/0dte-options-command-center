@@ -40,13 +40,15 @@ function page(open){
  const body='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
  '<title>Private SPY quote transport test</title><main><h1>Private SPY quote transport test</h1>'+
  '<p>One read-only request for SPY January 8, 2027 $720 call. This is not a trade suggestion.</p>'+
- (open?'<button id="run" type="button">Run the one-time test</button><p id="result" role="status"></p>':
+ (open?'<button id="run" type="button">Run the one-time test</button><p id="result" role="status"></p><p id="elapsed"></p>':
  '<p>The test is outside its approved regular-session window.</p>')+
  '<p>No orders, polling, credential refresh or quote storage.</p></main>'+
  (open?'<script nonce="'+nonce+'">const b=document.getElementById("run"),out=document.getElementById("result");'+
- 'b.onclick=async()=>{if(b.disabled)return;b.disabled=true;out.textContent="Checking…";try{'+
+ 'b.onclick=async()=>{if(b.disabled)return;b.disabled=true;out.textContent="Checking…";const start=performance.now();try{'+
  'const r=await fetch(location.pathname,{method:"POST",credentials:"same-origin",redirect:"error",cache:"no-store",headers:{"X-Requested-With":"SpyQuoteSmoke"}});'+
- 'const d=await r.json();out.textContent=d.status||"TEST_UNAVAILABLE";}catch{out.textContent="TEST_UNAVAILABLE_DO_NOT_RETRY";}};</script>':'');
+ 'const d=await r.json();out.textContent=d.status||"TEST_UNAVAILABLE";}catch{out.textContent="TEST_UNAVAILABLE_DO_NOT_RETRY";}'+
+ 'finally{const ms=performance.now()-start;if(Number.isFinite(ms)&&ms>=0)'+
+ 'document.getElementById("elapsed").textContent="Browser elapsed time: "+Math.round(ms)+" ms (includes setup and network time).";}};</script>':'');
  return new Response(body,{headers:{...headers,'Content-Type':'text/html; charset=utf-8',
   'Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
 }
