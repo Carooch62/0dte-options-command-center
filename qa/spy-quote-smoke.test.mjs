@@ -186,3 +186,47 @@ test('Jan 4 simulated quote latency is independent of quote age and constrained 
   assert.equal(trace.filter(([name])=>name==='get_option_quotes').length,1);
  }
 });
+
+test('browser times one attempt through JSON parsing, including failure, and never retries',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const html=await (await handleSpyQuoteSmoke(get(),env,deps([]))).text();
+ const script=html.match(/<script nonce="[^"]+">(.+?)<\/script>/)[1];
+ for(const failure of [false,true]){
+  const nodes={run:{},result:{},elapsed:{}};
+  let time=400,calls=0;
+  runInNewContext(script,{
+   document:{getElementById:id=>nodes[id]},location:{pathname:SPY_SMOKE.path},
+   performance:{now:()=>time},fetch:async()=>{
+    calls++;time+=980;
+    return {json:async()=>{time+=21;if(failure)throw Error('private error');
+     return {status:'FRESH_QUOTE_TRANSPORT_CONFIRMED',bid_price:'PRIVATE'};}};
+   }
+  });
+  await Promise.all([nodes.run.onclick(),nodes.run.onclick()]);
+  await nodes.run.onclick();
+  assert.equal(calls,1);
+  assert.equal(nodes.run.disabled,true);
+  assert.equal(nodes.result.textContent,failure?'TEST_UNAVAILABLE_DO_NOT_RETRY':'FRESH_QUOTE_TRANSPORT_CONFIRMED');
+  assert.match(nodes.elapsed.textContent,/1001 ms/);
+ }
+});
+
+test('offline book comparison requires synchronized, distinct and comparable evidence',async()=>{
+ const {compareSpyBooks}=await import('./compare-spy-books.mjs');
+ const now=Date.parse('2027-01-04T14:40:00Z');
+ const book={source:'synthetic_a',occ:'SPY270108C00720000',basis:'NBBO',delayed:false,
+  asOfMs:now-1000,bidMicros:8100000,askMicros:8200000};
+ const ref={...book,source:'synthetic_b'};
+ const compare=extra=>compareSpyBooks(book,{...ref,...extra},now);
+ assert.equal(compare({}),'AGREE');
+ assert.equal(compare({bidMicros:8100001}),'BID_DIFFERS');
+ assert.equal(compare({askMicros:8200001}),'ASK_DIFFERS');
+ assert.equal(compare({bidMicros:8100001,askMicros:8200001}),'BOTH_DIFFER');
+ for(const change of [{source:book.source},{source:''},{asOfMs:now-999},{occ:'SPY270108P00720000'},
+  {basis:'LAST'},{delayed:true},{bidMicros:0},{askMicros:1},{askMicros:8.2},{bidMicros:'8100000'}])
+  assert.equal(compare(change),'NOT_COMPARABLE');
+ for(const time of [NaN,now-1001,now+59001])
+  assert.equal(compareSpyBooks(book,ref,time),'NOT_COMPARABLE');
+ assert.equal(compareSpyBooks({status:'FRESH_QUOTE_TRANSPORT_CONFIRMED'},ref,now),'NOT_COMPARABLE');
+ assert.equal(compareSpyBooks(book,null,now),'NOT_COMPARABLE');
+});
