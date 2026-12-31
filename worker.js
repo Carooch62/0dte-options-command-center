@@ -1,6 +1,6 @@
 import {handleProductionPilot,productionPilotConfiguration} from './production-pilot-route.js';
 import {handleSpyQuoteSmoke} from './spy-quote-smoke.js';
-import {SPY_SMOKE} from './spy-quote-smoke-config.js';
+import {SPY_SMOKE,spySmokeDeadline} from './spy-quote-smoke-config.js';
 import {PILOT,pilotOpen} from './production-pilot-window.js';
 import {PRODUCTION_PILOT_PATH,productionPilotPreflight} from './production-pilot-gate.js';
 import {isDashboardDataPath,serveDashboardData} from './dashboard-data-proxy.js';
@@ -43,6 +43,7 @@ async function routeDiagnostic(request,env){
   if(!owner)return Response.json({ok:false,status:'PRIVATE_SIGN_IN_REQUIRED'},{status:401,headers});
   const checkedAt=Date.now(),configuration=productionPilotConfiguration(env);
   return Response.json({ok:true,route_revision:ROUTE_DIAGNOSTIC_REVISION,
+    spy_smoke:{revision:'spy-option-transport-v1',enabled:SPY_SMOKE.enabled===true,window_open:!!spySmokeDeadline(checkedAt),route:SPY_SMOKE.path,no_broker:true},
     pilot:{enabled:PILOT.enabled===true,window_open:pilotOpen(checkedAt),configuration_ready:configuration.ready,
       missing_configuration:configuration.missing},preflight:productionPilotPreflight(env,checkedAt)},{headers});
 }
