@@ -1,5 +1,6 @@
 import {handleProductionPilot,productionPilotConfiguration} from './production-pilot-route.js';
 import {PILOT,pilotOpen} from './production-pilot-window.js';
+import {PRODUCTION_PILOT_PATH,productionPilotPreflight} from './production-pilot-gate.js';
 import {isDashboardDataPath,serveDashboardData} from './dashboard-data-proxy.js';
 import {handleIndicativeEstimates} from './private-indicative-estimates.js';
 import {blockingScanRun} from './scan-queue.js';
@@ -27,7 +28,7 @@ export async function runCoordinatedQuotePilot(env){
 // Owner-only, read-only route probe. Never touches brokerage credentials or quotes.
 const ROUTE_DIAGNOSTIC_PATH='/private/plaid/robinhood/route-diagnostic';
 const ROUTE_DIAGNOSTIC_ORIGIN='https://0dte-options-command-center.h69htk56cq.workers.dev';
-const ROUTE_DIAGNOSTIC_REVISION='rh-route-diagnostic-20261231-v2';
+const ROUTE_DIAGNOSTIC_REVISION='rh-route-diagnostic-20261231-v3';
 async function routeDiagnostic(request,env){
   const url=new URL(request.url);
   const headers={'Cache-Control':'private, no-store','X-Route-Revision':ROUTE_DIAGNOSTIC_REVISION,
@@ -38,10 +39,10 @@ async function routeDiagnostic(request,env){
   let owner=false;
   try{owner=await verifyAccess(request,env)===true;}catch{}
   if(!owner)return Response.json({ok:false,status:'PRIVATE_SIGN_IN_REQUIRED'},{status:401,headers});
-  const configuration=productionPilotConfiguration(env);
+  const checkedAt=Date.now(),configuration=productionPilotConfiguration(env);
   return Response.json({ok:true,route_revision:ROUTE_DIAGNOSTIC_REVISION,
-    pilot:{enabled:PILOT.enabled===true,window_open:pilotOpen(),configuration_ready:configuration.ready,
-      missing_configuration:configuration.missing}},{headers});
+    pilot:{enabled:PILOT.enabled===true,window_open:pilotOpen(checkedAt),configuration_ready:configuration.ready,
+      missing_configuration:configuration.missing},preflight:productionPilotPreflight(env,checkedAt)},{headers});
 }
 const REPO = 'Carooch62/0dte-options-command-center';
 const WORKFLOW = 'market-scan.yml';
@@ -163,7 +164,7 @@ export default {
       if(url.pathname==='/health')return response({ok:true,environment:'preview',private_connections:false,scan_requests:false},200,request);
     }
     if(url.pathname===ROUTE_DIAGNOSTIC_PATH)return routeDiagnostic(request,env);
-    if(url.pathname==='/private/plaid/robinhood/production-pilot')return handleProductionPilot(request,env);
+    if(url.pathname===PRODUCTION_PILOT_PATH)return handleProductionPilot(request,env);
     if(url.pathname==='/private/plaid/indicative-estimates')return handleIndicativeEstimates(request,env);
     if(url.pathname.startsWith('/private/plaid/robinhood/')) {
       try{return await handleRobinhood(request,env)}catch{return response({ok:false,error:'Private Robinhood service unavailable'},502,request)}
