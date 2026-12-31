@@ -4,7 +4,7 @@ import {pilotCandidate,prepareProductionSuggestion} from './production-quote-bri
 import {openPilotBroker} from './production-pilot-broker.js';
 import {verifyAccess} from './plaid-sync.js';
 const ORIGIN='https://0dte-options-command-center.h69htk56cq.workers.dev';
-const PATH='/private/production-pilot';
+const PATH='/private/plaid/robinhood/production-pilot';
 const PUBLICATION='https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/market-dashboard.json';
 const headers={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
 const json=(body,status=200)=>Response.json(body,{status,headers});

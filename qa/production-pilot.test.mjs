@@ -113,7 +113,7 @@ test('expired existing credentials do not cause a refresh or provider call',asyn
  await assert.rejects(openPilotBroker(env,now+75000,clock,async()=>{calls++;}),/expired/);assert.equal(calls,0);
 });
 test('owner gate and GET never call a broker; POST needs exact origin and request shape',async()=>{
- const url='https://0dte-options-command-center.h69htk56cq.workers.dev/private/production-pilot';
+ const url='https://0dte-options-command-center.h69htk56cq.workers.dev/private/plaid/robinhood/production-pilot';
  const env={ROBINHOOD_CONNECTION_ENABLED:'true',ROBINHOOD_REDIRECT_URI:PILOT.callback,ROBINHOOD_CLIENT_ID:'synthetic',
   ROBINHOOD_COORDINATOR:{},ALPACA_KEY_ID:'synthetic',ALPACA_SECRET_KEY:'synthetic'};
  let calls=0;const deps={now:clock,verifyOwner:async()=>true,fetcher:async()=>{calls++;return Response.json(scan);},
@@ -150,7 +150,7 @@ test('invalid or repeated provider pagination cannot be treated as complete',asy
 });
 
 test('private POST returns only pilot status and cannot claim a second cohort',async()=>{
- const url='https://0dte-options-command-center.h69htk56cq.workers.dev/private/production-pilot';
+ const url='https://0dte-options-command-center.h69htk56cq.workers.dev/private/plaid/robinhood/production-pilot';
  const f=fixture();let claims=0;const requests=[];
  const env={ROBINHOOD_CONNECTION_ENABLED:'true',ROBINHOOD_REDIRECT_URI:PILOT.callback,ROBINHOOD_CLIENT_ID:'synthetic',
   ALPACA_KEY_ID:'synthetic',ALPACA_SECRET_KEY:'synthetic',ROBINHOOD_COORDINATOR:{idFromName:x=>x,get:()=>({
@@ -227,4 +227,22 @@ test('complete fresh books without a filter match are technical evidence only',a
  };};
  const r=await prepareProductionSuggestion(input,f.env);
  assert.equal(r.status,'TECHNICAL_PASS_NO_FILTER_MATCH');assert.equal(r.checked,2);assert.equal(r.suggestion,null);
+});
+
+
+test('pilot uses the existing private Robinhood route prefix and fails closed without Access',async()=>{
+ const {default:worker}=await import('../worker.js');
+ const env={ROBINHOOD_CONNECTION_ENABLED:'true',ROBINHOOD_REDIRECT_URI:PILOT.callback,
+  ROBINHOOD_CLIENT_ID:'synthetic',ALPACA_KEY_ID:'synthetic',ALPACA_SECRET_KEY:'synthetic',
+  ROBINHOOD_COORDINATOR:{}};
+ const url='https://0dte-options-command-center.h69htk56cq.workers.dev/private/plaid/robinhood/production-pilot';
+ const old='https://0dte-options-command-center.h69htk56cq.workers.dev/private/production-pilot';
+ const real=Date.now,originalFetch=globalThis.fetch;let network=0;
+ try{
+  Date.now=clock;globalThis.fetch=async()=>{network++;throw Error('No network without owner Access');};
+  const denied=await worker.fetch(new Request(url),env);
+  assert.equal(denied.status,401);assert.equal((await denied.json()).status,'PRIVATE_SIGN_IN_REQUIRED');
+  const retired=await handleProductionPilot(new Request(old),env,{now:clock,verifyOwner:async()=>true});
+  assert.equal(retired.status,404);assert.equal(network,0);
+ }finally{Date.now=real;globalThis.fetch=originalFetch;}
 });
