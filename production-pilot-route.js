@@ -1,10 +1,10 @@
 // Private owner-only, one-shot pilot. GET never calls a broker.
 import {PILOT,pilotOpen} from './production-pilot-window.js';
+import {PRODUCTION_PILOT_ORIGIN as ORIGIN,evaluateProductionPilotGate} from './production-pilot-gate.js';
+export {productionPilotConfiguration} from './production-pilot-gate.js';
 import {pilotCandidate,prepareProductionSuggestion} from './production-quote-bridge.js';
 import {openPilotBroker} from './production-pilot-broker.js';
 import {verifyAccess} from './plaid-sync.js';
-const ORIGIN='https://0dte-options-command-center.h69htk56cq.workers.dev';
-const PATH='/private/plaid/robinhood/production-pilot';
 const PUBLICATION='https://raw.githubusercontent.com/Carooch62/0dte-options-command-center/main/data/market-dashboard.json';
 const headers={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
 const json=(body,status=200)=>Response.json(body,{status,headers});
@@ -26,15 +26,6 @@ async function bodyJSON(request){
  const r=new Response(request.body,{headers:{'Content-Type':'application/json'}});
  return boundedJSON(r,2048);
 }
-// Presence-only checks for the owner diagnostic. Never return binding values.
-export function productionPilotConfiguration(env={}){
- const checks={production:env.APP_ENV!=='preview',connection_flag:env.ROBINHOOD_CONNECTION_ENABLED==='true',
-  callback:env.ROBINHOOD_REDIRECT_URI===PILOT.callback,client:!!env.ROBINHOOD_CLIENT_ID,
-  coordinator:!!env.ROBINHOOD_COORDINATOR,market_data:!!env.ALPACA_KEY_ID&&!!env.ALPACA_SECRET_KEY};
- const missing=Object.keys(checks).filter(k=>!checks[k]);
- return {ready:missing.length===0,missing};
-}
-function configured(env){return productionPilotConfiguration(env).ready;}
 // Project only the evaluated leader. Never expose provider payloads, tokens or accounts.
 export function projectOwnerQuoteReview(result,now){
  const counts={...(Number.isSafeInteger(result?.checked)&&result.checked>0?{checked:result.checked}:{}),
@@ -81,8 +72,8 @@ function html(candidate){
   'Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
 }
 export async function handleProductionPilot(request,env,{now=Date.now,fetcher=fetch,verifyOwner=verifyAccess,openBroker=openPilotBroker}={}){
- const u=new URL(request.url);
- if(u.origin!==ORIGIN||u.pathname!==PATH||u.search||!pilotOpen(now())||!configured(env))return json({status:'PILOT_DISABLED'},404);
+ const gate=evaluateProductionPilotGate(request.url,env,now());
+ if(!gate.static_gate_ready)return json({status:'PILOT_DISABLED'},404);
  let owner=false;try{owner=await verifyOwner(request,env,now())===true;}catch{}
  if(!owner)return json({status:'PRIVATE_SIGN_IN_REQUIRED'},401);
  const readPublication=deadline=>fixedJSON(fetcher,PUBLICATION+'?v='+now(),{cf:{cacheTtl:0}},8000000,deadline,now);
