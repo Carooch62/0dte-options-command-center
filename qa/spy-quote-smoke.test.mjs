@@ -141,3 +141,48 @@ test('coordinator claims once and never refreshes or writes credentials',async t
  assert.equal((await read()).status,503);
  assert.deepEqual(writes,['spy-smoke-consumed:'+SPY_SMOKE.id]);
 });
+
+test('only scalar IDs and positive decimal prices count as valid transport evidence',()=>{
+ const check=fields=>projectSpySmokeQuote(raw(fields),uuid,clock);
+ assert.equal(check({instrument_id:[uuid]}),'QUOTE_IDENTITY_INCOMPLETE');
+ for(const value of ['0x1','0b1','1e0',' 1 ',true,[1],Infinity,NaN])
+  for(const field of ['bid_price','ask_price'])
+   assert.equal(check({bid_price:1,ask_price:2,[field]:value}),'QUOTE_RETURNED_BOOK_INCOMPLETE');
+ assert.equal(check({instrument_id:uuid.toUpperCase(),bid_price:8.2,ask_price:'8.2000'}),'FRESH_QUOTE_TRANSPORT_CONFIRMED');
+});
+test('freshness requires an explicit zone, a valid date and a finite clock',()=>{
+ const check=(updated_at,at=clock)=>projectSpySmokeQuote(raw({updated_at}),uuid,at);
+ const ok='FRESH_QUOTE_TRANSPORT_CONFIRMED',bad='QUOTE_RETURNED_TIME_UNVERIFIED';
+ assert.equal(check('2026-12-31T15:49:00-05:00'),ok);
+ assert.equal(check('2026-12-31T20:49:59.123456Z'),ok);
+ assert.equal(check('2026-12-31T20:48:59.999Z'),bad);
+ assert.equal(check('2026-12-31T20:50:00'),bad);
+ assert.equal(check('2026-12-31T20:50:00Z',NaN),bad);
+ assert.equal(check('2027-02-29T14:40:00Z',Date.parse('2027-03-01T14:40:00Z')),bad);
+});
+test('malformed resolved ID stops before the quote request',async()=>{
+ const trace=[],d=deps(trace,{openBroker:async()=>fakeBroker(trace,{id:[uuid]})});
+ assert.equal((await (await handleSpyQuoteSmoke(post(),env,d)).json()).status,'TEST_FAILED_NO_RETRY');
+ assert.ok(!trace.some(([name])=>name==='get_option_quotes'));
+});
+test('Jan 4 simulated quote latency is independent of quote age and constrained by the session',async()=>{
+ for(const [start,delay,expected] of [
+  ['14:40:00',74999,'FRESH_QUOTE_TRANSPORT_CONFIRMED'],
+  ['14:40:00',75000,'TEST_FAILED_NO_RETRY'],
+  ['20:59:59',999,'FRESH_QUOTE_TRANSPORT_CONFIRMED'],
+  ['20:59:59',1000,'TEST_FAILED_NO_RETRY']
+ ]){
+  let time=Date.parse('2027-01-04T'+start+'Z');
+  const trace=[],broker=fakeBroker(trace);
+  const d=deps(trace,{now:()=>time,openBroker:async()=>async(name,args)=>{
+   const result=await broker(name,args);
+   if(name!=='get_option_quotes')return result;
+   time+=delay;
+   return raw({updated_at:new Date(time-1000).toISOString()});
+  }});
+  const response=await handleSpyQuoteSmoke(post(),env,d);
+  assert.deepEqual(await response.json(),{status:expected});
+  assert.equal((await handleSpyQuoteSmoke(post(),env,d)).status,409);
+  assert.equal(trace.filter(([name])=>name==='get_option_quotes').length,1);
+ }
+});
