@@ -82,6 +82,41 @@ function fixture(){
  };
  return {env,calls,broker,get snapshot(){return snapshot;}};
 }
+
+test('malformed quote responses invalidate the whole cohort before projection',async()=>{
+ const control=fixture();
+ assert.equal((await prepareProductionSuggestion(input,control.env)).status,'SUGGESTION_FOR_REVIEW');
+ for(const [field,value] of [
+  ['instrument_id',[id1]],['volume','0x64'],['volume','100'],['bid_size',1.5],
+  ['ask_price','0x1'],['bid_price',' 0.49 '],['delta','4e-1'],['theta',null],
+  ['gamma',{}],['open_interest','0x10']
+ ])for(const index of [0,1]){
+  const f=fixture(),open=f.env.openBroker;
+  f.env.openBroker=async()=>{const call=await open();return async(n,a)=>{
+   const response=await call(n,a);
+   if(n==='get_option_quotes')response.results[index].quote[field]=value;
+   return response;
+  };};
+  const result=await prepareProductionSuggestion(input,f.env);
+  assert.equal(result.status,'QUOTE_COVERAGE_INCOMPLETE',field+' row '+index);
+  assert.equal(result.suggestion,null);
+  assert.equal(f.calls.filter(x=>x==='get_option_quotes').length,1);
+ }
+});
+test('valid decimal strings and reversed quote order retain exact identity',async()=>{
+ const f=fixture(),open=f.env.openBroker;
+ f.env.openBroker=async()=>{const call=await open();return async(n,a)=>{
+  const response=await call(n,a);
+  if(n==='get_option_quotes'){
+   for(const r of response.results){const q=r.quote;for(const k of ['bid_price','ask_price','delta','theta'])q[k]=String(q[k]);}
+   response.results.reverse();
+  }
+  return response;
+ };};
+ const result=await prepareProductionSuggestion(input,f.env);
+ assert.equal(result.status,'SUGGESTION_FOR_REVIEW');assert.equal(result.checked,2);
+});
+
 test('window, fresh stock, complete cohort and one claim',async()=>{
  assert(pilotOpen(now));assert(!pilotOpen(PILOT.opens-1));assert(!pilotOpen(PILOT.closes));
  const f=fixture();assert.equal(pilotCandidate(f.snapshot,now).ticker,'AMD');
