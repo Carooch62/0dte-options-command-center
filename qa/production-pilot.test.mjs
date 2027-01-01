@@ -345,3 +345,20 @@ test('afternoon review disabled even inside its former window',()=>{
  assert.equal(deployedOpen(deployedPilot.closes-1),false);
  assert.equal(deployedOpen(deployedPilot.closes),false);
 });
+
+test('validate scalar IDs and adjustment flags before projecting contract metadata',async()=>{
+ const c={ticker:'AMD',expiry:'2026-12-31',side:'call',strike:99,occ_symbol:occ(99)};
+ const standard={id:chain,symbol:'AMD',expiration_dates:[c.expiry],can_open_position:true,cash_component:null,
+  trade_value_multiplier:'100',underlying_instruments:[{symbol:c.ticker}]};
+ const resolveOne=(fields,chainFields={})=>resolvePilotContracts([c],async name=>{
+  if(name==='get_option_chains')return {chains:[{...standard,...chainFields}]};
+  assert.equal(name,'get_option_instruments');
+  return {instruments:[{...instrument(99),...fields}],next:null};
+ },clock);
+ for(const fields of [{},{adjusted:false}])
+  assert.equal((await resolveOne(fields))[0].instrument.id,id1);
+ for(const adjusted of [true,'true','false',0,1,null,[],{}])
+  await assert.rejects(resolveOne({adjusted}),/Nonstandard or mismatched instrument/);
+ await assert.rejects(resolveOne({id:[id1]}),/Nonstandard or mismatched instrument/);
+ await assert.rejects(resolveOne({},{id:[chain]}),/Incomplete chains/);
+});
