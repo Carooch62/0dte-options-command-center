@@ -73,7 +73,9 @@ export function evaluateProductionSuggestion({snapshot,ticker,mode,range,theta,d
         end=millis(i?.sellout_datetime),delta=num(q?.delta),thetaValue=num(q?.theta),
         bid=num(q?.bid_price),ask=num(q?.ask_price),bs=num(q?.bid_size),as=num(q?.ask_size),volume=num(q?.volume);
   if(!c||seen.has(k)||ids.has(id)||!uuid.test(id)||q.instrument_id!==i.id||
-     i.state!=='active'||i.tradability!=='tradable'||num(i.trade_value_multiplier)!==100||
+     i.state!=='active'||i.tradability!=='tradable'||i.underlying_type!=='equity'||
+     (Object.hasOwn(i,'adjusted')&&i.adjusted!==false)||(i.root_symbol!=null&&i.root_symbol!==ticker)||
+     (i.occ_symbol!=null&&i.occ_symbol!==c.occ_symbol)||num(i.trade_value_multiplier)!==100||
      observation.scan_id!==snapshot.scan_id||observation.session_status!=='open'||
      ![observed,received,end,delta,thetaValue,bid,ask,bs,as,volume].every(Number.isFinite)||
      observed<generated||observed>received||received<discovered||received>retrieved||received>now||now-observed>60000||end<=now||
