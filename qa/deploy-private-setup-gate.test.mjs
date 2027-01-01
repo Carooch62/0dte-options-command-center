@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {dirname,join,relative,resolve,sep} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {execFileSync,spawnSync} from 'node:child_process';
 
@@ -27,6 +27,8 @@ test('dashboard-only pushes cannot provision private bindings',async()=>{
   await writeFile(join(dir,'.github','workflows','deploy-worker.yml'),'updated paths');
   await writeFile(join(dir,'production-pilot-broker.js'),'updated broker');
   await writeFile(join(dir,'production-suggestion-evaluator.js'),'updated evaluator');
+  for(const path of ["production-pilot-route.js","production-pilot-gate.js","scan-queue.js","production-quote-bridge.js","contract-watch.js","robinhood-review.js","production-option-suggestions.js","coverage-report.js","brokerage-history.js","execution-evidence.js","robinhood-panel.js","quote-review-bridge.js","shadow-review.js","shadow-review-panel.js"])
+   await writeFile(join(dir,path),'updated dependency');
   git('add','.');git('commit','-m','worker module paths');const modules=git('rev-parse','HEAD');
   assert.equal(run('push',dashboard,modules),'false','module and workflow changes skip private setup');
   await writeFile(join(dir,'wrangler.toml'),'changed private configuration');
@@ -98,4 +100,60 @@ test('production pilot modules trigger a main-branch Worker deployment',async()=
  const entries=[...paths.matchAll(/'([^']+)'/g)].map(m=>m[1]);
  for(const path of ['production-pilot-broker.js','production-suggestion-evaluator.js','.github/workflows/deploy-worker.yml'])
   assert.ok(entries.includes(path),path+' must trigger the Worker deployment');
+});
+
+function mainPushPaths(workflow){
+ const push=workflow.match(/^  push:\n([\s\S]*?)(?=^  \S)/m)?.[1];
+ assert.ok(push,'main push configuration is required');
+ assert.match(push,/^    branches: \[main\]$/m);
+ const paths=push.match(/^    paths: \[([^\n]+)\]$/m)?.[1];
+ assert.ok(paths,'explicit push paths are required');
+ return [...paths.matchAll(/'([^']+)'/g)].map(m=>m[1]);
+}
+function matchesPath(pattern,path){
+ // Support the positive GitHub path patterns used by these workflows.
+ assert.ok(!/[!?\[\]{}+\\]/.test(pattern),'unsupported path pattern: '+pattern);
+ let expr='^';
+ for(let i=0;i<pattern.length;i++){
+  const c=pattern[i];
+  if(c==='*'&&pattern[i+1]==='*'){
+   if(pattern[i+2]==='/'){expr+='(?:.*/)?';i+=2;}else{expr+='.*';i++;}
+  }else if(c==='*')expr+='[^/]*';
+  else if('\\^$.+()[]{}|'.includes(c))expr+='\\'+c;
+  else expr+=c;
+ }
+ return new RegExp(expr+'$').test(path);
+}
+test('all Worker imports and published browser assets trigger deployment',async()=>{
+ const root=fileURLToPath(new URL('../',import.meta.url));
+ const workflow=await readFile(join(root,'.github/workflows/deploy-worker.yml'),'utf8');
+ const paths=mainPushPaths(workflow);
+ const manifest=await readFile(join(root,'scripts/build-assets.mjs'),'utf8');
+ const assetList=manifest.match(/const assets = \[([\s\S]*?)\];/)?.[1];
+ assert.ok(assetList,'explicit browser asset manifest is required');
+ const assets=[...assetList.matchAll(/"([^"]+)"/g)].map(m=>m[1]);
+ assert.ok(assets.length,'browser assets must not be empty');
+ const files=new Set(assets),seen=new Set(),queue=['worker.js'];
+ const imports=/\bfrom\s*['"](\.[^'"]+)['"]|\bimport\s*['"](\.[^'"]+)['"]|\bimport\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g;
+ while(queue.length){
+  const file=queue.pop();if(seen.has(file))continue;
+  seen.add(file);files.add(file);
+  const source=await readFile(join(root,file),'utf8');
+  for(const m of source.matchAll(imports)){
+   const ref=(m[1]||m[2]||m[3]).split(/[?#]/)[0];
+   const dep=relative(root,resolve(root,dirname(file),ref)).split(sep).join('/');
+   assert.ok(dep&&dep!=='..'&&!dep.startsWith('../'),'import outside repository: '+ref);
+   files.add(dep);
+   if(/\.[cm]?js$/.test(dep)&&!seen.has(dep))queue.push(dep);
+  }
+ }
+ const uncovered=[...files].filter(file=>!paths.some(p=>matchesPath(p,file))).sort();
+ assert.deepEqual(uncovered,[],'files that would not deploy on a main-only change');
+});
+test('deployment path and QA changes do not dispatch a market scan',async()=>{
+ const root=fileURLToPath(new URL('../',import.meta.url));
+ const workflow=await readFile(join(root,'.github/workflows/market-scan.yml'),'utf8');
+ const paths=mainPushPaths(workflow);
+ for(const file of ['.github/workflows/deploy-worker.yml','qa/deploy-private-setup-gate.test.mjs'])
+  assert.ok(!paths.some(p=>matchesPath(p,file)),file+' must not trigger a production scan');
 });
