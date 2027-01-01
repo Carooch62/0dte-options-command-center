@@ -3,7 +3,7 @@
 // and independently establish written permission for hosted Robinhood data use.
 import {collectAlpacaIdentities} from './emergency-alpaca-identities.js';
 import {resolvePilotContracts} from './production-pilot-broker.js';
-import {evaluateProductionSuggestion} from './production-suggestion-evaluator.js';
+import {evaluateProductionSuggestion,isProductionQuoteShape} from './production-suggestion-evaluator.js';
 import {dataStatus} from './dashboard-logic.js';
 import {millis} from './robinhood-review.js';
 
@@ -47,7 +47,7 @@ function instrumentsFor(contracts,results,now) {
  if(!Array.isArray(results)||results.length!==contracts.length)return null;
  const ids=new Set(),out=[];
  for(let n=0;n<contracts.length;n++){
-  const c=contracts[n],r=results[n],i=r?.instrument,id=String(i?.id||'').toLowerCase();
+  const c=contracts[n],r=results[n],i=r?.instrument,id=typeof i?.id==='string'?i.id.toLowerCase():'';
   if(r?.status!=='EXACT_METADATA_MATCH'||!same(c,r.contract)||!uuid.test(id)||ids.has(id)||
      i?.chain_symbol!==c.ticker||i.expiration_date!==c.expiry||i.type!==c.side||num(i.strike_price)!==num(c.strike)||
      i.state!=='active'||i.tradability!=='tradable'||i.underlying_type!=='equity'||num(i.trade_value_multiplier)!==100||
@@ -62,7 +62,9 @@ function quotePack(raw,instruments,scanId,received) {
  const byId=new Map(instruments.map(i=>[i.id,i])),seen=new Set(),observations=[];
  const allowed=['instrument_id','bid_price','ask_price','bid_size','ask_size','delta','theta','gamma','volume','open_interest','updated_at'];
  for(const row of rows){
-  const q=row?.quote,id=String(q?.instrument_id||'').toLowerCase(),i=byId.get(id);
+  const q=row?.quote;
+  if(!isProductionQuoteShape(q))return null;
+  const id=q.instrument_id.toLowerCase(),i=byId.get(id);
   if(!i||seen.has(id))return null;
   seen.add(id);
   const quote=Object.fromEntries(allowed.filter(k=>['string','number'].includes(typeof q[k])).map(k=>[k,q[k]]));
