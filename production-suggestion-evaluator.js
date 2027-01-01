@@ -10,6 +10,18 @@ function nySessionDay(now){const parts=Object.fromEntries(new Intl.DateTimeForma
 const num=x=>typeof x==='number'||typeof x==='string'&&x.trim()!==''?Number(x):NaN;
 const positive=x=>Number.isFinite(num(x))&&num(x)>0;
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const decimal=x=>(typeof x==='number'&&Number.isFinite(x))||
+ (typeof x==='string'&&/^-?\d+(?:\.\d+)?$/.test(x)&&Number.isFinite(Number(x)));
+const count=x=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0;
+// Validate the provider's original shape before any coercion or field projection.
+// A malformed row makes the entire book incomplete, not a no-match.
+export function isProductionQuoteShape(q){
+ return !!q&&typeof q==='object'&&!Array.isArray(q)&&typeof q.instrument_id==='string'&&uuid.test(q.instrument_id)&&
+  typeof q.updated_at==='string'&&['bid_price','ask_price','delta','theta'].every(k=>decimal(q[k]))&&
+  ['bid_size','ask_size','volume'].every(k=>count(q[k]))&&
+  (!Object.hasOwn(q,'gamma')||q.gamma===null||decimal(q.gamma))&&
+  (!Object.hasOwn(q,'open_interest')||count(q.open_interest));
+}
 const day=x=>{if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x))return NaN;const t=Date.parse(x+'T00:00:00Z');return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===x?t:NaN;};
 const occ=(t,e,s,k)=>t+e.slice(2).replaceAll('-','')+(s==='call'?'C':'P')+String(Math.round(k*1000)).padStart(8,'0');
 const key=(t,e,s,k)=>[t,e,s,Number(k)].join('|');
@@ -67,8 +79,9 @@ export function evaluateProductionSuggestion({snapshot,ticker,mode,range,theta,d
  const seen=new Set(),ids=new Set(),bookRows=[],eligible=[],quoteDeadlines=[];
  const deadline=Math.min(bar+480000,generated+480000,close);
  for(const observation of verified.observations){
-  const i=observation.instrument,q=observation.quote,strike=num(i?.strike_price);
-  const k=key(i?.chain_symbol,i?.expiration_date,i?.type,strike),c=expected.get(k),id=String(i?.id||'').toLowerCase();
+  const i=observation.instrument,q=observation.quote;
+  if(!isProductionQuoteShape(q)||typeof i?.id!=='string')return no('QUOTE_COVERAGE_INCOMPLETE');
+  const strike=num(i.strike_price),k=key(i.chain_symbol,i.expiration_date,i.type,strike),c=expected.get(k),id=i.id.toLowerCase();
   const observed=millis(q?.updated_at),received=millis(observation.received_at),
         end=millis(i?.sellout_datetime),delta=num(q?.delta),thetaValue=num(q?.theta),
         bid=num(q?.bid_price),ask=num(q?.ask_price),bs=num(q?.bid_size),as=num(q?.ask_size),volume=num(q?.volume);
