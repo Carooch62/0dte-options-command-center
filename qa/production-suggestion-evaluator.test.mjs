@@ -25,6 +25,20 @@ function fixture(){
  return {snapshot,ticker:'AMD',mode:'today',range:{ask_min:.1,ask_max:1},theta:{mode:'prefer'},discovery,pack};
 }
 const run=x=>evaluate(x,now);
+
+test('direct evaluator rejects malformed provider scalars and non-decimal numerics',()=>{
+ for(const [field,value] of [
+  ['instrument_id',[id1]],['volume','0x64'],['volume','100'],['bid_size',1.5],
+  ['ask_price','0x1'],['bid_price',' 0.48 '],['delta','4e-1'],['theta',null],
+  ['gamma',{}],['open_interest','0x10']
+ ]){
+  const x=fixture();x.pack.observations[0].quote[field]=value;
+  const r=run(x);assert.equal(r.status,'QUOTE_COVERAGE_INCOMPLETE',field);assert.equal(r.suggestion,null);
+ }
+ const x=fixture();for(const o of x.pack.observations)for(const k of ['bid_price','ask_price','delta','theta'])o.quote[k]=String(o.quote[k]);
+ assert.equal(run(x).status,'SUGGESTION_FOR_REVIEW');
+});
+
 test('ranks complete, fresh exact quotes for this stock only and preserves clocks',()=>{
  const r=run(fixture());assert.equal(r.status,'SUGGESTION_FOR_REVIEW');assert.equal(r.suggestion.contract_id,occ(100));
  assert.equal(r.checked,2);assert.equal(r.matching,2);assert.equal(r.profit_probability,null);
