@@ -61,6 +61,9 @@ test('real owner verification accepts only the signed identity and calls only Ac
   const ok=await call(signed);assert.equal(ok.status,200);
   const body=await ok.json();
   assert.equal(body.ok,true);assert.equal(body.route_revision,revision);
+  assert.equal(body.spy_smoke.revision,'spy-option-transport-v1');
+  assert.equal(body.spy_smoke.route,'/private/plaid/robinhood/spy-quote-smoke');
+  assert.equal(body.spy_smoke.no_broker,true);
   assert.deepEqual(body.pilot,{enabled:PILOT.enabled,window_open:pilotOpen(Date.parse(body.preflight.checked_at)),configuration_ready:false,
    missing_configuration:['connection_flag','callback','client','coordinator','market_data']});
   assert.equal(body.preflight.mode,'NO_BROKER');assert.equal(body.preflight.provider_checked,false);

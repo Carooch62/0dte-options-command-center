@@ -13,14 +13,24 @@ async function claim(env){
  });
  return response.ok&&(await response.json()).claimed===true;
 }
-const positive=x=>typeof x==='number'||typeof x==='string'&&x.trim()!==''?Number(x)>0&&Number.isFinite(Number(x)):false;
+const positive=x=>(typeof x==='number'||(typeof x==='string'&&/^\d+(?:\.\d+)?$/.test(x)))&&
+ Number.isFinite(Number(x))&&Number(x)>0;
+function quoteTime(value){
+ // Require an explicit zone and reject impossible dates that Date.parse rolls forward.
+ if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value))return NaN;
+ const day=value.slice(0,10),midnight=Date.parse(day+'T00:00:00Z');
+ if(!Number.isFinite(midnight)||new Date(midnight).toISOString().slice(0,10)!==day)return NaN;
+ return Date.parse(value);
+}
 // Project only non-sensitive test diagnostics. No raw quotes or provider errors leave the handler.
 export function projectSpySmokeQuote(raw,id,now){
  const rows=Array.isArray(raw?.results)?raw.results:raw?.quotes;
- if(!Array.isArray(rows)||rows.length!==1||String(rows[0]?.quote?.instrument_id||'').toLowerCase()!==id.toLowerCase())
+ const actual=rows?.[0]?.quote?.instrument_id;
+ if(!Array.isArray(rows)||rows.length!==1||typeof id!=='string'||!id||
+    typeof actual!=='string'||actual.toLowerCase()!==id.toLowerCase())
   return 'QUOTE_IDENTITY_INCOMPLETE';
- const q=rows[0].quote,at=typeof q.updated_at==='string'?Date.parse(q.updated_at):NaN;
- if(!Number.isFinite(at)||at>now||now-at>60000)return 'QUOTE_RETURNED_TIME_UNVERIFIED';
+ const q=rows[0].quote,at=quoteTime(q.updated_at);
+ if(!Number.isFinite(now)||!Number.isFinite(at)||at>now||now-at>60000)return 'QUOTE_RETURNED_TIME_UNVERIFIED';
  if(!positive(q.bid_price)||!positive(q.ask_price)||Number(q.bid_price)>Number(q.ask_price))
   return 'QUOTE_RETURNED_BOOK_INCOMPLETE';
  return 'FRESH_QUOTE_TRANSPORT_CONFIRMED';
@@ -30,13 +40,15 @@ function page(open){
  const body='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
  '<title>Private SPY quote transport test</title><main><h1>Private SPY quote transport test</h1>'+
  '<p>One read-only request for SPY January 8, 2027 $720 call. This is not a trade suggestion.</p>'+
- (open?'<button id="run" type="button">Run the one-time test</button><p id="result" role="status"></p>':
+ (open?'<button id="run" type="button">Run the one-time test</button><p id="result" role="status"></p><p id="elapsed"></p>':
  '<p>The test is outside its approved regular-session window.</p>')+
  '<p>No orders, polling, credential refresh or quote storage.</p></main>'+
  (open?'<script nonce="'+nonce+'">const b=document.getElementById("run"),out=document.getElementById("result");'+
- 'b.onclick=async()=>{if(b.disabled)return;b.disabled=true;out.textContent="Checking…";try{'+
+ 'b.onclick=async()=>{if(b.disabled)return;b.disabled=true;out.textContent="Checking…";const start=performance.now();try{'+
  'const r=await fetch(location.pathname,{method:"POST",credentials:"same-origin",redirect:"error",cache:"no-store",headers:{"X-Requested-With":"SpyQuoteSmoke"}});'+
- 'const d=await r.json();out.textContent=d.status||"TEST_UNAVAILABLE";}catch{out.textContent="TEST_UNAVAILABLE_DO_NOT_RETRY";}};</script>':'');
+ 'const d=await r.json();out.textContent=d.status||"TEST_UNAVAILABLE";}catch{out.textContent="TEST_UNAVAILABLE_DO_NOT_RETRY";}'+
+ 'finally{const ms=performance.now()-start;if(Number.isFinite(ms)&&ms>=0)'+
+ 'document.getElementById("elapsed").textContent="Browser elapsed time: "+Math.round(ms)+" ms (includes setup and network time).";}};</script>':'');
  return new Response(body,{headers:{...headers,'Content-Type':'text/html; charset=utf-8',
   'Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
 }
@@ -67,10 +79,12 @@ export async function handleSpyQuoteSmoke(request,env,{now=Date.now,verifyOwner=
    const result=await call(name,args);if(!inTime())throw Error();return result;
   };
   const matches=await resolvePilotContracts([SPY_SMOKE.contract],guarded,now);
-  const match=matches?.[0],id=String(match?.instrument?.id||'').toLowerCase();
+  const match=matches?.[0],id=typeof match?.instrument?.id==='string'?match.instrument.id.toLowerCase():'';
   if(matches?.length!==1||match.status!=='EXACT_METADATA_MATCH'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id))
    throw Error();
   const raw=await guarded('get_option_quotes',{instrument_ids:[id]});
-  return reply(projectSpySmokeQuote(raw,id,now()));
+  const receivedAt=now();
+  if(!Number.isFinite(receivedAt)||receivedAt<start||receivedAt>=deadline)throw Error();
+  return reply(projectSpySmokeQuote(raw,id,receivedAt));
  }catch{return reply('TEST_FAILED_NO_RETRY',502);}
 }
