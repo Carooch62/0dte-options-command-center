@@ -139,6 +139,7 @@ jobs:
           python - <<'PY'
           import json
           import os
+          import subprocess
           from datetime import datetime, timedelta, timezone
           from pathlib import Path
 
@@ -197,8 +198,20 @@ jobs:
                          or stamp(x.get("generated_at")) != generated for x in (ph, batch))
                   or stamp(ph.get("session_open_at")) != opened or stamp(ph.get("session_close_at")) != closed):
                   raise ValueError("combined publication mismatch")
-              status = "PUBLICATION_MATCHED"
-          except (OSError, ValueError, TypeError, AttributeError, KeyError):
+              # This is a local pre-push check, not proof of hosted delivery.
+              # Use the exact validator from the checked-out isolated branch.
+              validation = subprocess.run(
+                  ["node", "--input-type=module", "-e",
+                   "import {validateBatch} from './private-candidates.js'; "
+                   "let raw=''; for await (const chunk of process.stdin) raw+=chunk; "
+                   "validateBatch(JSON.parse(raw));"],
+                  input=json.dumps(batch), text=True, capture_output=True,
+                  cwd=os.environ.get("ISOLATED_VALIDATOR_ROOT", "."),
+                  timeout=10, check=False)
+              if validation.returncode != 0:
+                  raise ValueError("dashboard rejected batch")
+              status = "LOCAL_PACKET_VALIDATED"
+          except (OSError, ValueError, TypeError, AttributeError, KeyError, subprocess.SubprocessError):
               # Never leave a stale or invalid quote packet on the test branch. Stock
               # recovery and failure health may still be published independently.
               target.unlink(missing_ok=True)
