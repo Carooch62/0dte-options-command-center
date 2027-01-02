@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run_scan: ${{ steps.time.outputs.run_scan }}
+      window: ${{ steps.time.outputs.window }}
+      gate_date: ${{ steps.time.outputs.gate_date }}
     steps:
       - id: time
         env:
@@ -30,21 +32,33 @@ jobs:
         run: |
           local_clock="$(TZ=America/New_York date '+%u %H%M %FT%T%z')"
           read -r weekday hhmm started <<< "$local_clock"
-          run_scan=true
-          window=manual
-          if [[ "$EVENT_NAME" == schedule ]]; then
-            run_scan=false
-            window=unknown
+          run_scan=false
+          window=unknown
+          reason=not_scan_event
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            run_scan=true
+            window=manual
+            reason=manual_dispatch
+          elif [[ "$EVENT_NAME" == schedule ]]; then
+            reason=unknown_slot
             case "$SLOT" in
               '6 10 * * 1-5') window=1006-1009_ET ;;
               '11 10 * * 1-5') window=1011-1025_ET ;;
             esac
-            if [[ "$weekday" -le 5 && "$window" != unknown && 10#$hhmm -ge 10#${window:0:4} && 10#$hhmm -le 10#${window:5:4} ]]; then
-              run_scan=true
+            if [[ "$window" != unknown ]]; then
+              reason=outside_slot_window
+              if [[ "$weekday" -le 5 && 10#$hhmm -ge 10#${window:0:4} && 10#$hhmm -le 10#${window:5:4} ]]; then
+                run_scan=true
+                reason=within_slot_window
+              fi
             fi
           fi
-          echo "event=$EVENT_NAME gate_started=$started scheduled_window=$window run_scan=$run_scan" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "run_scan=$run_scan" >> "$GITHUB_OUTPUT"
+          echo "event=$EVENT_NAME gate_started=$started scheduled_window=$window run_scan=$run_scan reason=$reason" | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "run_scan=$run_scan"
+            echo "window=$window"
+            echo "gate_date=${started:0:10}"
+          } >> "$GITHUB_OUTPUT"
   scan:
     needs: gate
     if: needs.gate.outputs.run_scan == 'true'
@@ -80,29 +94,132 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_*.py' -q
           node --test tests/*.test.mjs
-      - name: Recheck baseline after setup
-        id: baseline
-        if: github.event_name == 'schedule' && github.event.schedule == '6 10 * * 1-5'
+      - name: Recheck scheduled slot after setup
+        id: schedule_recheck
+        if: github.event_name == 'schedule'
+        env:
+          WINDOW: ${{ needs.gate.outputs.window }}
+          GATE_DATE: ${{ needs.gate.outputs.gate_date }}
         run: |
-          clock="$(TZ=America/New_York date '+%u%H%M')"
-          if [[ "$clock" =~ ^[1-5]100[6-9]$ ]]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Late baseline skipped at $clock" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          local_clock="$(TZ=America/New_York date '+%u %H%M %FT%T%z')"
+          read -r weekday hhmm started <<< "$local_clock"
+          ready=false
+          reason=unknown_slot
+          case "$WINDOW" in
+            1006-1009_ET|1011-1025_ET)
+              reason=outside_slot_window
+              if [[ "${started:0:10}" != "$GATE_DATE" ]]; then
+                reason=gate_date_changed
+              elif [[ "$weekday" -le 5 && 10#$hhmm -ge 10#${WINDOW:0:4} && 10#$hhmm -le 10#${WINDOW:5:4} ]]; then
+                ready=true
+                reason=within_slot_window
+              fi
+              ;;
+          esac
+          echo "post_setup=$started scheduled_window=$WINDOW ready=$ready reason=$reason" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
       - name: Run test branch scanner
         id: pipeline
-        if: github.event_name != 'schedule' || github.event.schedule != '6 10 * * 1-5' || steps.baseline.outputs.ready == 'true'
+        if: github.event_name == 'workflow_dispatch' || steps.schedule_recheck.outputs.ready == 'true'
         run: python pipeline.py
       - name: Prepare test dashboard data
+        id: prepare
         if: steps.pipeline.outcome == 'success'
         run: |
           node scripts/write-dashboard-delivery.mjs
           node scripts/write-candidate-batch.mjs
           node scripts/write-recovery-batches.mjs
           python ml_readiness.py > data/ml-readiness.json
+      - name: Read back isolated publication
+        id: publication
+        if: always() && !cancelled() && (steps.pipeline.outcome == 'success' || steps.pipeline.outcome == 'failure')
+        env:
+          PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import subprocess
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+
+          root = Path("data")
+          target = root / "isolated-quote-publication.json"
+          expected = os.environ["SCAN_REQUEST_ID"]
+
+          def stamp(value):
+              if not isinstance(value, str):
+                  raise ValueError("missing clock")
+              parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+              if parsed.tzinfo is None:
+                  raise ValueError("ambiguous clock")
+              return parsed
+
+          def read(name):
+              return json.loads((root / name).read_text())
+
+          status = "STOCK_PUBLICATION_UNVERIFIED"
+          try:
+              stock, health = read("market-dashboard.json"), read("scan-health.json")
+              now = datetime.now(timezone.utc)
+              generated = stamp(stock.get("generated_at"))
+              opened, closed = stamp(health.get("session_open_at")), stamp(health.get("session_close_at"))
+              if (not expected.startswith("test-") or stock.get("scan_id") != expected
+                  or health.get("scan_id") != expected or stamp(health.get("generated_at")) != generated
+                  or stock.get("market_session") != "OPEN" or health.get("market_session") != "OPEN"
+                  or not opened <= generated <= now < closed or now - generated > timedelta(minutes=8)):
+                  raise ValueError("stock publication mismatch or stale")
+              rows = stock.get("candidates")
+              if not isinstance(rows, list):
+                  raise ValueError("invalid stock rows")
+              fresh_bar = False
+              for row in rows:
+                  if not isinstance(row, dict) or row.get("bar_complete") is not True:
+                      continue
+                  try:
+                      bar = stamp(row.get("bar_end"))
+                  except (ValueError, TypeError):
+                      continue
+                  if opened <= bar <= generated and now - bar <= timedelta(minutes=8):
+                      fresh_bar = True
+                      break
+              status = "QUOTE_PUBLICATION_UNAVAILABLE"
+              if not fresh_bar or os.environ.get("PREPARE_OUTCOME") != "success":
+                  raise ValueError("preparation failed or no fresh completed bar")
+              raw = target.read_bytes()
+              if len(raw) > 192 * 1024:
+                  raise ValueError("oversized combined publication")
+              publication = json.loads(raw)
+              ph, batch = publication.get("health", {}), publication.get("batch", {})
+              if (publication.get("format") != "isolated-quote-publication-v1"
+                  or batch.get("environment") != "isolated_test" or batch.get("format") != "candidate-identities-v1"
+                  or not isinstance(batch.get("candidates"), list) or len(batch["candidates"]) > 20
+                  or any(x.get("scan_id") != expected or x.get("market_session") != "OPEN"
+                         or stamp(x.get("generated_at")) != generated for x in (ph, batch))
+                  or stamp(ph.get("session_open_at")) != opened or stamp(ph.get("session_close_at")) != closed):
+                  raise ValueError("combined publication mismatch")
+              # This is a local pre-push check, not proof of hosted delivery.
+              # Use the exact validator from the checked-out isolated branch.
+              validation = subprocess.run(
+                  ["node", "--input-type=module", "-e",
+                   "import {validateBatch} from './private-candidates.js'; "
+                   "let raw=''; for await (const chunk of process.stdin) raw+=chunk; "
+                   "validateBatch(JSON.parse(raw));"],
+                  input=json.dumps(batch), text=True, capture_output=True,
+                  cwd=os.environ.get("ISOLATED_VALIDATOR_ROOT", "."),
+                  timeout=10, check=False)
+              if validation.returncode != 0:
+                  raise ValueError("dashboard rejected batch")
+              status = "LOCAL_PACKET_VALIDATED"
+          except (OSError, ValueError, TypeError, AttributeError, KeyError, subprocess.SubprocessError):
+              # Never leave a stale or invalid quote packet on the test branch. Stock
+              # recovery and failure health may still be published independently.
+              target.unlink(missing_ok=True)
+              Path(str(target) + ".tmp").unlink(missing_ok=True)
+          print("isolated_publication_status=" + status)
+          PY
       - name: Publish only to test branch
-        if: always() && !cancelled() && (github.event_name != 'schedule' || github.event.schedule != '6 10 * * 1-5' || steps.pipeline.outcome == 'success')
+        if: always() && !cancelled() && steps.publication.outcome == 'success' && (steps.pipeline.outcome == 'success' || steps.pipeline.outcome == 'failure') && (github.event_name != 'schedule' || github.event.schedule != '6 10 * * 1-5' || steps.pipeline.outcome == 'success')
         run: |
           git config user.name '0DTE Test Scanner'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

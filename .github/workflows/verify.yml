@@ -26,6 +26,22 @@ jobs:
           node-version: 22
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s tests -p 'test_*.py' -v
+      # The isolated workflow runs the test branch's validator and writer, not
+      # main's different implementation. Pin this fixture checkout for replay.
+      - uses: actions/checkout@v4
+        with:
+          ref: e8ae3e4f3a3e5f0615a1c6b5ca12af3f49de9d7c
+          path: .isolated-qa
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/data/
+            /data/*.json
+      - name: Isolated workflow offline checks
+        env:
+          ISOLATED_VALIDATOR_ROOT: ${{ github.workspace }}/.isolated-qa
+        run: python -m unittest discover -s qa -p 'test_isolated_*.py' -v
       - run: node --test tests/*.test.mjs qa/production-pilot-gate.test.mjs qa/dashboard-refresh-proxy.test.mjs qa/deploy-private-setup-gate.test.mjs qa/production-pilot.test.mjs qa/worker-route-diagnostic.test.mjs qa/production-suggestion-evaluator.test.mjs qa/spy-quote-smoke.test.mjs
       - run: |
           node --check dashboard-app.js
