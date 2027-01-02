@@ -133,6 +133,11 @@ test('coordinator claims once and never refreshes or writes credentials',async t
   blockConcurrencyWhile:fn=>{const p=queue.then(fn);queue=p.catch(()=>{});return p;}};
  const coordinator=new RobinhoodCoordinator(state,{...env,PLAID_ENCRYPTION_KEY:btoa(String.fromCharCode(...keyBytes))});
  const claim=()=>coordinator.fetch(new Request('https://credentials/spy-smoke-claim',{method:'POST',body:JSON.stringify({id:SPY_SMOKE.id})}));
+ if(!SPY_SMOKE.enabled){
+  assert.equal((await claim()).status,403);
+  assert.equal((await coordinator.fetch(new Request('https://credentials/spy-smoke-read-token',{method:'POST'}))).status,403);
+  assert.deepEqual(writes,[]);return;
+ }
  const [a,b]=await Promise.all([claim(),claim()]);
  assert.deepEqual([await a.json(),await b.json()],[{claimed:true},{claimed:false}]);
  const read=()=>coordinator.fetch(new Request('https://credentials/spy-smoke-read-token',{method:'POST'}));
